@@ -5,15 +5,19 @@ failures into the buckets the visual-testing plan addresses.
 
 ## Quick start
 
-The fixture shares `br-cluster` and the same `tap-vm-*` pool as the production
-regicide cluster (declared by `services.steampipe-cluster` on atlas).
-They cannot run simultaneously — bring regicide down first if active:
+On any host, the diagnostic requires an active `br-cluster` bridge and an
+available, non-conflicting VM slot in the `tap-vm-*` pool.
+
+Host-specific note (maintainer workstation example): when another cluster
+declared by `services.steampipe-cluster` shares `br-cluster` and the `tap-vm-*`
+pool on the same machine, stop it first before running the fixture diagnostic:
 
 ```bash
 nix run /data/nvme0/can/Projects/solo/game-dev/regicide#cluster-tournament-down
 ```
 
-If `br-cluster` is missing, deploy canix host config:
+If `br-cluster` is missing on that NixOS host, deploy its host config (on other
+hosts, run `sudo nix run ./tests/fixture#cluster-fixture-net-up` instead):
 
 ```bash
 cd /data/nvme0/can/Projects/canix && canix deploy switch atlas
@@ -86,10 +90,9 @@ and `leased_vm.ip`, and `verdict.json` mirrors that metadata.
 Step 3 and 4 normalise PNG content via PIL (`Image.open(...).convert("RGBA").tobytes()`)
 and SHA-256 the raw bytes. This bypasses PNG metadata variance (creation
 timestamp, encoder version) but is *exact-pixel* equality, which is
-fragile across mesa version bumps. Until vnc-visual-testing Phase E
-lands its SSIM comparator, expect occasional `COMPOSITOR_REGRESSION`
-false positives — re-bless the golden if the diff is visually
-acceptable.
+fragile across Mesa version bumps. The check does not use SSIM, so expect
+occasional `COMPOSITOR_REGRESSION` false positives. Re-bless the golden
+only if the diff is visually acceptable.
 
 ## Example run
 

@@ -1,15 +1,20 @@
 # Quick Start
 
-This walks through a complete session - from zero to running an 8-player test.
+Set up a cluster, run an 8-player test, and tear it down.
 
 ## 1. Generate a config file
 
+A fresh project has no `steampipe.toml` root marker yet, so pass
+`--project-root .`:
+
 ```bash
 cd /path/to/your-game
-cluster-ctl init
+cluster-ctl --project-root . init
 ```
 
-This creates `steampipe.toml`. Edit it to match your project:
+Edit the generated `steampipe.toml` to match your project (at minimum the four
+required project-identity fields `binary_name`, `cargo_package`, `vm_user`, and
+`remote_dir`):
 
 ```toml
 binary_name = "my-game"
@@ -41,7 +46,7 @@ cluster-ctl steam check
 ```
 
 See [Global host config](../configuration/host-config.md) for the schema and
-discovery details.
+how the tool finds the config.
 
 ## 2. Set up networking
 
@@ -49,8 +54,7 @@ discovery details.
 sudo cluster-ctl --vm-count 7 net-up
 ```
 
-This creates a bridge interface, TAP devices for each VM, and nftables NAT
-rules.
+This creates a bridge, TAP devices for each VM, and nftables NAT rules.
 
 ## 3. Start VMs
 
@@ -58,15 +62,19 @@ rules.
 cluster-ctl --vm-count 7 up --runners-dir ./result
 ```
 
-Each VM boots and `cluster-ctl` waits for SSH to become reachable.
+`cluster-ctl` boots each VM and waits for SSH.
 
 ## 4. Log into Steam
 
-### Recommended: NixOS host (canix)
+### Recommended: NixOS host
 
-Set `services.steampipe-cluster.loginRunners.enable = true` and run
-`nixos-rebuild switch`. See also: [NixOS module walkthrough](../configuration/host-config.md#nixos-module-walkthrough).
-Then from any directory:
+Follow the
+[two-rebuild installation procedure](./installation.md#recommended-nixos-module)
+to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, set
+`services.steampipe-cluster.loginRunners.enable = true` with
+`loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
+[NixOS module walkthrough](../configuration/host-config.md#nixos-module-walkthrough)).
+Then run these commands from any directory:
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -74,22 +82,26 @@ cluster-ctl steam login vm-3      # single VM
 cluster-ctl steam login vm-3 -+   # vm-3..vm-N
 ```
 
-No flags needed: the host config provides the VM count, SSH key, credentials
-path, login state directory, and fallback login-runner directory. With
-credentials configured, login boots or reuses the VM, drives the Steam GUI under
-sway, and records only GUI-valid Steam sessions in `loginStateDir`.
+The host config supplies the VM count, SSH key, credentials path, login state
+directory, and login-runner directory, so you don't need flags. With
+credentials configured, login boots or reuses the login VM, drives the Steam
+GUI under sway, and lets Steam write GUI-valid session artifacts into the
+mounted `loginStateDir` share; a VM without configured credentials falls back
+to manual VNC login.
 
 ### Fallback: project flake (non-NixOS hosts)
 
-When the host is not using the NixOS module, supply the credentials file and
-login-state directory explicitly. Supply `--login-runners-dir` only for the
-manual VNC fallback.
+Without the NixOS module, configure `loginStateDir` in your discovered host
+JSON, ensure your login runners mount that same directory, and pass
+`--login-runners-dir` for both credential-backed GUI login and manual VNC
+login:
 
 ```bash
+# Credential-backed GUI login
 cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml \
-  steam login --login-state-dir /var/lib/steampipe/logins
+  steam login --login-runners-dir ./result-login
 
-# Manual fallback: boot login VMs and complete Steam login over VNC.
+# Manual VNC login (omit --credentials)
 cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```
