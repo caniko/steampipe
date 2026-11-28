@@ -1,21 +1,13 @@
 # In-tree cluster fixture
 
-This fixture is a minimal, in-repo consumer of `steampipe.lib.mkTestCluster`.
-It exists to boot a known-good graphics-enabled microVM from this repository
-alone, without depending on a downstream game checkout, Steam credentials, or
-deployment payloads.
+This minimal in-tree fixture uses `steampipe.lib.mkTestCluster` to boot a
+known-good graphics-enabled microVM for `cluster-ctl` smoke tests. It reserves
+one free VM from the fixture pool (`vm-1` through `vm-8`); use `uifull` for
+crosvm-based UI parity checks.
 
-What it is:
-
-- one-VM cluster smoke bed for `cluster-ctl`
-- reserves one free VM from the fixture pool (`vm-1` through `vm-8`)
-- `uifull` flavor for crosvm-based UI parity checks
-
-What it is not:
-
-- no game build or deploy target
-- no Steam login flow
-- not a replacement for downstream scene scripting or golden capture
+The fixture needs no downstream game checkout, Steam credentials, or
+deployment payloads. It has no game build or deploy target and no Steam login
+flow. It does not replace downstream scene scripting or golden capture.
 
 ## Boot
 
@@ -43,9 +35,8 @@ Check status with the repo binary:
 cargo run --release -- --project-root tests/fixture --vm-count 1 status
 ```
 
-`up` prints the actual lease, for example `Reserved: vm-4`. `status` then shows
-the same slot and IP, which may vary run to run depending on what other
-clusters currently hold.
+`up` prints the lease (for example, `Reserved: vm-4`). `status` shows the same
+slot and its IP. Both can vary between runs as other clusters hold leases.
 
 SSH directly:
 
@@ -65,14 +56,14 @@ cargo run --release -- --project-root tests/fixture --vm-count 1 down
 sudo cargo run --release -- --project-root tests/fixture --vm-count 1 net-down
 ```
 
-Cluster state lives under `$XDG_STATE_HOME/steampipe/fixture/` by default.
-Runner store paths are baked into the flake apps; inspect them with
+By default, cluster state lives under `$XDG_STATE_HOME/steampipe/fixture/`.
+The flake apps embed runner store paths. Inspect them with
 `nix build ./tests/fixture#cluster-1v1-up.program --no-link --print-out-paths`.
 
 ## Workloads
 
-The fixture VM now carries three deterministic graphical workloads plus three
-guest-side control commands:
+The fixture VM provides three deterministic graphical workloads and three
+guest-side controls:
 
 - `workload-run NAME`
 - `workload-stop`
@@ -83,8 +74,8 @@ Supported workload names:
 - `foot-banner`:
   title/app-id `workload-foot-banner`, fullscreen `foot`, fixed ASCII banner
 - `vkcube-frozen`:
-  `vkcube` on Wayland at `1280x720`, relaunched in a tight loop with `--c 1`
-  because the one-frame surface is destroyed on exit
+  `vkcube` on Wayland at `1280x720`; a tight loop relaunches it with `--c 1`
+  because its one-frame surface disappears on exit
 - `wgpu-checker`:
   title `workload-wgpu-checker`, fixed `16x16` checkerboard rendered through
   `wgpu`/Wayland/Vulkan at `1280x720`
@@ -116,7 +107,7 @@ ssh -i tests/fixture/cluster_key \
   "fixture@$VM_IP" 'workload-stop'
 ```
 
-Smoke each workload:
+Smoke-test each workload:
 
 ```sh
 VM_IP="$(cargo run --release -- --project-root tests/fixture --vm-count 1 status \
@@ -142,71 +133,82 @@ ssh -i tests/fixture/cluster_key "fixture@$VM_IP" '
 '
 ```
 
-The workload metadata that matters for later scene scripting:
+Workload metadata for scene scripts (requested workload sizes; actual captured
+golden dimensions and SHA-256 hashes are recorded in
+`tests/fixture/golden/MANIFEST.toml`):
 
 - `foot-banner`: title `workload-foot-banner`, app-id `workload-foot-banner`,
-  resolution `1280x720`
-- `vkcube-frozen`: app-id `vkcube`, resolution `1280x720`
-- `wgpu-checker`: title `workload-wgpu-checker`, resolution `1280x720`
-
-Expected image hashes are intentionally not recorded here until they are
-captured from a privileged host run that can actually boot the fixture VM and
-verify the pixels end to end.
+  requested resolution `1280x720` (committed golden is `1280x1024`, captured on
+  `uifull` where crosvm's default output overrides sway's `1280x720` mode)
+- `vkcube-frozen`: app-id `vkcube`, requested resolution `1280x720`
+- `wgpu-checker`: title `workload-wgpu-checker`, requested resolution `1280x720`
 
 ## Golden images
 
-Golden images live under `tests/fixture/golden/` and exist to anchor later
-visual assertions against known-good frames from this fixture VM. They are not
-edited in place.
+Visual assertions use known-good fixture VM frames from `tests/fixture/golden/`
+and their metadata in `tests/fixture/golden/MANIFEST.toml`. Do not edit these
+images in place.
 
-Regenerate candidates only:
+Canonical regeneration requires a clean checkout with a committed `flake.lock`,
+passwordless `sudo` (if bridge setup is needed), and `vm-1` (`10.0.100.1`)
+available because the Rust regenerator currently targets `10.0.100.1` directly
+rather than a dynamically leased slot.
+
+Regenerate candidates only (prefer the wrapper, or pass `--project-root .` from
+the repository root):
 
 ```sh
-cargo run --features fixture-tools -- fixture golden regenerate
+./tests/fixture/golden/regenerate.sh
+# Equivalent raw command from the repo root:
+cargo run --features fixture-tools -- --project-root . fixture golden regenerate
 ```
 
-That command writes fresh captures to `tests/fixture/golden/.candidate/`, never
-directly over the committed PNGs. Review every candidate visually before
-promotion:
+The command writes fresh captures to `tests/fixture/golden/.candidate/` without
+overwriting committed PNGs. Review every candidate by eye before promotion:
 
-- confirm the file opens cleanly
-- confirm the image is exactly `1280x720`
-- confirm the expected workload content is actually visible
-- confirm there is no cursor or partial-frame artifact in the capture
+- the file opens cleanly
+- the image dimensions and capture flavor match `tests/fixture/golden/MANIFEST.toml`
+  (explicitly review any change to dimensions, such as `1280x1024` vs `1280x720`,
+  or flavor)
+- the expected workload is visible
+- the capture has no cursor or partial-frame artifact
 
-After review, promote the candidate PNGs manually, update
+After review, promote the PNGs manually, update
 `tests/fixture/golden/MANIFEST.toml` with the new sha256 values and capture
-metadata, and then validate the blessed set:
+metadata, then verify the promoted set:
 
 ```sh
-cargo run --features fixture-tools -- fixture golden verify
+./tests/fixture/golden/golden-verify.sh
+# Equivalent raw command from the repo root:
+cargo run --features fixture-tools -- --project-root . fixture golden verify
 ```
 
-If a golden legitimately changes, the required workflow is:
+For a legitimate golden change, follow this order:
 
-1. run `cargo run --features fixture-tools -- fixture golden regenerate`
-2. review the new candidate images by eye
+1. run `./tests/fixture/golden/regenerate.sh` (or `cargo run --features fixture-tools -- --project-root . fixture golden regenerate`)
+2. review the new candidate images by eye against `MANIFEST.toml` dimensions and flavor
 3. replace the committed PNGs deliberately
 4. update `MANIFEST.toml`
-5. run `cargo run --features fixture-tools -- fixture golden verify`
+5. run `./tests/fixture/golden/golden-verify.sh` (or `cargo run --features fixture-tools -- --project-root . fixture golden verify`)
 
-Direct edits to the committed PNGs are forbidden because they bypass both the
-capture path and the review step.
+Never edit committed PNGs directly: that bypasses capture and review.
 
-The legacy `tests/fixture/golden/regenerate.sh` and
-`tests/fixture/golden/golden-verify.sh` entrypoints are compatibility shims
-around the same feature-gated Rust commands.
+The `tests/fixture/golden/regenerate.sh` and
+`tests/fixture/golden/golden-verify.sh` scripts wrap the feature-gated Rust
+commands with `--project-root .`.
 
 ## Flavors
 
-- `default`: cloud-hypervisor, `microvm.graphics.enable = true`, base graphics
-  tooling from `cluster-vm-base` and `vm-graphics`
-- `uifull`: crosvm, 4 GiB RAM, Vulkan-first virtio-gpu path, scripted initrd
-  (`use_systemd_stage1 = false`) to match the current downstream UI-full setup
+- `default`: QEMU (`mkTestCluster` default when `graphics = true`),
+  `microvm.graphics.enable = true`, base graphics tooling from
+  `cluster-vm-base` and `vm-graphics`
+- `uifull`: crosvm (opt-in deprecated graphical escape hatch), 4 GiB RAM,
+  Vulkan-first virtio-gpu path, scripted initrd (`use_systemd_stage1 = false`)
+  to match the current downstream UI-full setup
 
 ## Test key disclaimer
 
-`cluster_key` is committed intentionally. It authorizes SSH only to ephemeral
-VMs on the host-private fixture bridge and carries no real-world access. The
-flake wrappers copy it into a temporary runtime project root with mode `0600`
-so OpenSSH will accept it.
+The repo intentionally includes `cluster_key`. It authorizes SSH only to
+ephemeral VMs on the host-private fixture bridge and grants no other access.
+The flake wrappers copy it to a temporary runtime project root with mode `0600`
+so OpenSSH accepts it.

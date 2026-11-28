@@ -1,8 +1,7 @@
 # Steam Credentials
 
-> [Global host config](./host-config.md) covers the broader discovery model.
-> If you only need the credentials default, set `credentialsPath` there and
-> `cluster-ctl` will use it as the `--credentials` fallback.
+> Set `credentialsPath` in the [Global host config](./host-config.md) to give
+> `cluster-ctl` a `--credentials` fallback.
 
 ## Credentials file format
 
@@ -17,33 +16,36 @@ steam_user = "testaccount2"
 steam_pass = "password2"
 ```
 
-The file can also be age-encrypted (`.age` extension) - `cluster-ctl` will
-decrypt with `rage`/`age` via ssh-agent automatically.
+For age-encrypted files (`.age`), `cluster-ctl` decrypts automatically with
+`rage`/`age` via ssh-agent.
 
-## Headless token login
+## Credential-backed GUI login
 
 ```bash
 cluster-ctl steam login
 ```
 
-By default, `steam login` skips VMs whose persisted host-side session is
-already `OK`. VMs with `STALE`, `EXPIRED`, or `NO_TOKEN` status are logged in;
-pass `--force` to re-login every selected VM regardless.
+Login skips VMs whose persisted host-side session is `OK` unless `--force` is
+passed, and attempts other selected VMs. If login state cannot be read, it
+attempts all selected VMs.
 
-For each VM selected for login:
+`steam login` always resolves a login runner (`loginRunnersDir` from the
+discovered host config or `--login-runners-dir`) before choosing
+credential-backed or manual login. For each VM with configured credentials, the
+command:
 
-1. Reads the VM's Steam username and password from the configured credentials
-   TOML or age-encrypted credentials file.
-2. Boots or reuses the VM and starts Steam under sway.
+1. Reads the Steam username and password from the configured credentials TOML
+   or age-encrypted file.
+2. Boots or reuses the login VM and starts Steam under sway.
 3. Types the credentials into the real Steam GUI.
-4. Prompts for Steam Guard through the host dialog, `--code`, or
-   `STEAMPIPE_GUARD_CODE` when Steam requires a one-time code.
-5. Treats the session as valid only after Steam writes GUI login evidence into
-   `loginStateDir`.
+4. Gets a one-time Steam Guard code when Steam requires one, via the host
+   dialog, `--code`, or `STEAMPIPE_GUARD_CODE`.
+5. Accepts the session only after the in-VM Steam client writes GUI login
+   evidence into the mounted `loginStateDir` share.
 
 Host-side Steam Vent/JWT artifacts are diagnostic only. They do not make
-`steam accounts` report `OK`; a GUI-valid session requires `loginusers.vdf` plus
-Steam GUI cache evidence produced by the VM client.
+`steam accounts` report `OK`; the VM client must produce both
+`loginusers.vdf` and Steam GUI cache evidence.
 
 Target specific VMs:
 
@@ -55,87 +57,110 @@ cluster-ctl steam login vm-3
 cluster-ctl steam login vm-3 -+
 ```
 
-The host writes the minimal Steam session state directly into the writable
-login-state share. Because the share is the VM's real
+The guest Steam client writes session state directly to the mounted writable
+`loginStateDir/vm-N` share. Because that share is the VM's actual
 `~/.local/share/Steam`, later Steam client writes survive `cluster-ctl down` /
-`up` cycles instead of being copied out or regenerated at boot.
+`up` cycles whenever the runner mounts the same share, without copying state
+out or regenerating it at boot.
 
 ## Automated login
 
 ```bash
-cluster-ctl --credentials secrets/steam-creds.toml steam login
+cluster-ctl --credentials secrets/steam-creds.toml steam login --login-runners-dir ./result-login
 ```
 
-Boots or reuses each selected VM, types credentials into the Steam GUI, and
-writes the resulting GUI-valid session artifacts into `loginStateDir`.
+Automated `steam login` boots or reuses each selected login VM, types
+credentials into the Steam GUI, and lets Steam write GUI-valid session
+artifacts to the mounted `loginStateDir` share. Configure `loginStateDir` in
+the discovered host JSON and ensure the login runner mounts the same directory.
+It skips `OK` sessions by default; `--force` logs in every selected VM again. A
+VM without configured credentials falls back to manual VNC login.
 
-By default, automated `steam login` fills the gaps only: sessions already
-reported as `OK` are skipped, while non-GUI-valid sessions are driven through
-the login flow. Pass `--force` to re-login every selected VM.
-
-Automated `steam login` prioritizes correctness over speed. Steam Guard prompts
-are serialized through the host dialog so the same prompt can show a rejected
-code and request a retry.
+The host dialog handles Steam Guard prompts one at a time so the same prompt
+can show a rejected code and ask for a retry.
 
 ## Login VM lifecycle
 
-Login-class runners declare a writable virtiofs share for
-`/var/lib/steampipe/logins/vm-N` so Steam's client state lives on the host
-and survives `down`/`up`. `cluster-ctl` spawns the per-VM virtiofsd helper
-(`bin/virtiofsd-run` inside the runner farm) before booting the QEMU VM,
-waits for each declared `*-virtiofs-*.sock` to appear under the VM's state
-dir, and only then exec's `bin/microvm-run`. `cluster-ctl down` kills both
-children in order (virtiofsd first, then the VM) and removes the
-`<vm>.virtiofsd.pid` slot alongside the existing `<vm>.pid`.
+Login-class runners share `/var/lib/steampipe/logins/vm-N` over writable
+virtiofs so Steam client state stays on the host across `down`/`up` cycles.
 
-The operator user (`services.steampipe-cluster.tapOwner`) must be in the
-`kvm` group so virtiofsd's `--socket-group=kvm` chgrp call succeeds. The
-NixOS module emits a `nixos-rebuild` warning if it isn't. If the warning
-fires, add the user to `kvm`:
+`cluster-ctl` parses `[program:*]` commands from the supervisord config for the
+runner farm's `bin/virtiofsd-run`. It starts each virtiofsd helper directly as
+the non-root operator, bypassing supervisord and its `user=root` setting, and
+records all helper PIDs in `<vm>.virtiofsd.pid`. It runs `bin/microvm-run`
+(QEMU by default) only after every declared `*-virtiofs-*.sock` appears in the
+VM's state directory. On timeout, it includes the tail of `virtiofsd.log` in
+the error.
+
+For shutdown, `cluster-ctl down` normally asks the guest to run
+`systemctl poweroff` and force-stops on `--force`, unreachability, or timeout.
+Backend cleanup then stops recorded virtiofsd helpers before cleaning up the
+hypervisor PID, `<vm>.virtiofsd.pid`, `<vm>.pid`, and leftover sockets (on a
+graceful shutdown, the VM has already exited).
+
+The operator (`services.steampipe-cluster.tapOwner`) must belong to `kvm` for
+virtiofsd's `--socket-group=kvm` chgrp call to succeed. The NixOS module warns
+during `nixos-rebuild` if the user is not in `kvm`. Add the user to the group:
 
 ```nix
 users.users."${tapOwner}".extraGroups = [ "kvm" ];
 ```
 
-This lifecycle is still used by fallback/manual login runners and by runtime
-Steam operations that boot VMs; the headless token-mint login path itself does
-not need to boot a login VM.
+After adding `kvm` and rebuilding, start a fresh operator login/session and
+verify `id` includes `kvm` before running `steam login`.
+
+Both credential-backed GUI login and manual VNC login use this login-runner
+lifecycle, as do runtime Steam operations that boot VMs with virtiofs shares.
 
 ## Manual VNC fallback
 
-If a host cannot use the credentials-backed mint flow, pass a login runner
-directory and run the legacy interactive login path for one VM at a time:
+When a VM has no configured credentials (or you omit `--credentials` and
+`credentialsPath`), `steam login` runs the manual interactive VNC login for one
+VM at a time:
 
 ```bash
 cluster-ctl --vm-count 7 steam login --login-runners-dir ./result-login
 ```
 
-The fallback boots the 4 GiB login VM, mounts
-`loginStateDir/vm-N` at `/home/${vm_user}/.local/share/Steam`, starts
-`sway` + `wayvnc`, and leaves the VM running for manual Steam GUI login over
-VNC. Use `vncviewer 10.0.100.N:5900`, complete login + Steam Guard in the
-window, then validate with `cluster-ctl steam accounts`.
+The fallback boots the 4 GiB login VM, mounts `loginStateDir/vm-N` at
+`/home/${vm_user}/.local/share/Steam`, starts `sway` and `wayvnc`, and leaves
+the VM running for manual Steam GUI login over VNC.
+Run `vncviewer 10.0.100.N:5900`, complete login and Steam Guard in the window,
+then verify with `cluster-ctl steam accounts`.
 
 ## Steam Guard dialog helper
 
-When Steam requires a Guard code and no `--code` or `STEAMPIPE_GUARD_CODE` is
-provided, `cluster-ctl` launches the separate `cluster-guard-prompt` helper on
-the host. The helper is a small iced GUI that prints the entered code to stdout
-for the parent process; it does not write the code to logs or files.
+When Steam requests a Guard code and neither `--code` nor
+`STEAMPIPE_GUARD_CODE` supplies one, `cluster-ctl` chooses a prompt provider:
 
-The helper is packaged separately from `cluster-ctl` so iced, winit, Wayland,
-X11, and renderer dependencies do not enter the default CLI closure. The
-packaged helper wrapper and the dev shell both provide the GUI runtime
-libraries that iced/winit loads dynamically on NixOS, including Wayland,
-libxkbcommon, libGL/libglvnd, Vulkan loader, fontconfig/freetype, and X11
+- On an interactive host with a display (and without `--no-gui`), it launches
+  `cluster-guard-prompt`, a small iced GUI that prints the entered code to
+  stdout for the parent process, never to logs or files.
+- On an interactive host with a stdin TTY and no display (or `--no-gui`), it
+  prompts on stdin.
+- Under `--non-interactive`, under MCP-launched commands (which force
+  non-interactive selection), or without a usable GUI or stdin TTY, the
+  provider fails fast without launching the GUI or waiting for stdin: when
+  Steam requests a Guard code, the login CLI prints `STEAM_GUARD_CODE_NEEDED:`
+  and exits `3` (`GuardCodeNeeded`). (The MCP server itself does not exit `3`.
+  Cached `OK` sessions skip login, unchallenged logins can succeed without
+  needing a code, and earlier runner failures return their own error.)
+
+Packaging `cluster-guard-prompt` as a separate binary keeps iced, winit,
+Wayland, X11, and renderer libraries out of the Rust `cluster-ctl` binary's
+direct linkage. The packaged Nix `cluster-ctl` derivation still wraps
+`cluster-ctl` with `weston` and `cluster-guard-prompt` on `PATH` so the helper
+is discoverable at runtime. Both the helper wrapper and the dev shell supply
+the GUI libraries that iced/winit loads dynamically on NixOS: Wayland,
+libxkbcommon, libGL/libglvnd, the Vulkan loader, fontconfig/freetype, and X11
 libraries.
 
-If a display socket exists but those libraries are missing, the helper exits
-`12` with an actionable error instead of panicking during winit event-loop
-creation. A missing display also exits `12`; timeout exits `11`; cancel exits
-`10`. Both iced renderers remain enabled (`wgpu` and `tiny-skia`). The resolved
-host-dialog failure mode was missing Wayland client-library discovery, not a GPU
-or renderer failure.
+If a display socket exists but the libraries are missing, the helper exits
+`12` with an actionable error rather than panicking while winit creates the
+event loop. It also exits `12` for a missing display, `11` on timeout, and
+`10` on cancel. Both iced renderers stay enabled (`wgpu` and `tiny-skia`).
+The previous host-dialog failure came from Wayland client-library discovery,
+not the GPU or renderer.
 
 ## Checking Steam health
 
@@ -143,15 +168,15 @@ or renderer failure.
 cluster-ctl --vm-count 7 steam check --runners-dir ./result
 ```
 
-Boots each VM one at a time and verifies:
+The check boots VMs one at a time, checks that `loginusers.vdf` contains a
+17-digit SteamID (a missing `PersonaName` is accepted), waits for Steam
+connection-log evidence that the client reached the logged-on state, and stops
+the VM via `stop_instance`.
 
-- `loginusers.vdf` exists with a `PersonaName`.
-- Steam starts and reaches the logged-on state.
-- The persisted state is usable without re-running `steam login`.
-
-After a successful login, `cluster-ctl steam check` should continue to pass
-after a `cluster-ctl down` followed by a fresh `cluster-ctl up`, because the
-Steam state is persisted in `loginStateDir/vm-N`.
+After a successful login, `cluster-ctl steam check` continues to pass after
+`cluster-ctl down` and a fresh `cluster-ctl up` only when the runner mounts the
+same `loginStateDir/vm-N` share (the NixOS module mounts `loginStateDir` on
+`loginRunners`, not on its default `runners`).
 
 ## Warming sessions
 
@@ -163,15 +188,15 @@ cluster-ctl --vm-count 7 steam warm --runners-dir ./result
 `cluster-ctl steam login <vm> --force` when `steam accounts` reports a VM as
 not GUI-valid.
 
-Targeting follows the same VM syntax as login:
+Use the same VM targets as for login:
 
 ```bash
 cluster-ctl --vm-count 7 steam warm vm-3 --runners-dir ./result
 cluster-ctl --vm-count 7 steam warm -+ vm-3 --runners-dir ./result
 ```
 
-Verify GUI session state with `cluster-ctl steam accounts`. JWT-only Steam Vent
-state appears as not GUI-valid and should be repaired with
+Check GUI session state with `cluster-ctl steam accounts`. If it shows
+JWT-only Steam Vent state as not GUI-valid, repair it with
 `cluster-ctl steam login <vm> --force`.
 
 ## Viewing account status
@@ -180,62 +205,54 @@ state appears as not GUI-valid and should be repaired with
 cluster-ctl --vm-count 7 steam accounts
 ```
 
-Displays account state by reading the host `loginStateDir` directly. The table
-includes:
+The command reads the host `loginStateDir` directly and shows:
 
 - `Login`: whether `loginusers.vdf` contains a logged-in SteamID.
 - `Account`: the Steam persona name, falling back to the configured username.
 - `SteamID`: the 17-digit SteamID found in `loginusers.vdf`.
 - `RefreshAge`: days since the GUI cache artifact was last modified.
-- `ExpiresIn`: retained for legacy output; GUI-valid sessions do not derive
-  status from a JWT expiry.
+- `ExpiresIn`: retained for legacy output; the active GUI-cache classifier
+  leaves it unset and does not derive status from a JWT expiry.
 - `Status`: `OK`, `NO_TOKEN`, or `UNKNOWN`.
 
-By default, `steam accounts` exits non-zero when known session evidence is not
-GUI-valid:
+`steam accounts` exits non-zero whenever any listed VM lacks GUI-valid
+evidence:
 
 ```bash
 cluster-ctl --vm-count 7 steam accounts --warn-within-days 30
 ```
 
-Raise or lower `--warn-within-days N` for stricter or looser pre-test gates.
-For example, `--warn-within-days 365` intentionally fails for tokens with the
-usual roughly 200-day expiry horizon, while `--warn-within-days 7` only fails
-near expiry.
+The legacy `--warn-within-days N` threshold only compares against
+`ExpiresIn` when present and does not predict GUI-session expiry for active
+GUI-cache sessions.
 
 ## Session model: why this works
 
-Two non-obvious invariants are worth knowing if you ever touch the Steam-session
-code paths:
-
 - **Refresh tokens rotate on use, not on a fixed schedule.** Steam issues a
-  fresh JWT every time the client successfully authenticates; the old token
-  becomes invalid as soon as the new one is issued. The roughly 200-day `exp`
-  claim is a hard ceiling, but in practice sessions decay because some prior
-  rotation was not flushed to disk before the VM died. This is why every "Steam
-  exited a successful session" path uses `graceful_stop_steam` (sends
-  `steam -shutdown`, polls `pgrep`, then SIGTERM, then SIGKILL) rather than a
-  bare `pkill`.
-- **`loginStateDir/vm-N` writes are serialized by the VM lease.** The
-  per-`vm-N` virtiofs share is shared across `--cluster` names — two clusters
-  configured for the same `vm-N` slot would write to the same host directory.
-  The lease in `src/vm/lease.rs` guarantees at most one cluster claims a slot
-  at a time, so the share itself needs no further locking. If you ever
-  introduce a second persistence path that bypasses the lease (snapshot
-  restore, manual rsync), it must respect the same single-writer invariant.
+  new token on successful authentication and invalidates the old one. Sessions
+  can fail sooner if a VM dies before flushing rotated state to disk. Paths
+  that exit an interactive or automated login session cleanly use
+  `graceful_stop_steam` (sends `steam -shutdown`, polls `pgrep`, then SIGTERM,
+  then SIGKILL) rather than a bare `pkill`, whereas `steam check` tears down
+  the VM directly via `stop_instance`.
+- **Keep one writer per `loginStateDir/vm-N`.** The per-`vm-N` virtiofs share
+  spans `--cluster` names, so two clusters or operations targeting the same
+  `vm-N` slot write to the same host directory. Do not overlap logins, snapshot
+  restores, or manual writes to the same slot: the lease claim file in
+  `src/vm/lease.rs` alone does not serialize all of these paths (direct login
+  can reuse a reachable VM without acquiring a new reservation, and
+  `write_claim` writes the claim after startup).
 
-The aggressive recovery path in `ensure_steam_script` (SIGTERM-then-SIGKILL
-without `steam -shutdown`) is intentional and must not be unified with
-`graceful_stop_steam`: it fires when Steam is detected as wedged and waiting
-for a graceful exit would only delay the recovery.
+Keep the recovery path in `ensure_steam_script` (SIGTERM-then-SIGKILL without
+`steam -shutdown`) separate from `graceful_stop_steam`. It runs when Steam is
+wedged and waiting for a graceful exit would delay recovery.
 
 ## Non-NixOS manual fallback
 
-On NixOS hosts, prefer enabling
-`services.steampipe-cluster.loginRunners.enable = true` so the module publishes
-`loginRunnersDir` in the discovered host config for manual VNC fallback.
-Hosts that cannot use the NixOS module can still pass the login runner
-directory explicitly:
+On NixOS, prefer `services.steampipe-cluster.loginRunners.enable = true` so
+the module publishes `loginRunnersDir` in the discovered host config. Without
+the module, pass the login runner directory explicitly (with `--credentials` for
+credential-backed GUI login, or without credentials for manual VNC login):
 
 ```bash
 cluster-ctl --vm-count 7 steam login --login-runners-dir ./result-login

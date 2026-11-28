@@ -1,9 +1,12 @@
 # steampipe.toml
 
 `cluster-ctl` loads `steampipe.toml` from your project root (auto-detected by
-walking up from CWD to find a `Cargo.toml` with `[workspace]`).
+walking up from CWD for a `steampipe.toml` file, or overridden with
+`--project-root`).
 
-All fields are optional - unset values use built-in defaults.
+Four project-identity fields are required: `vm_user`, `remote_dir`,
+`binary_name`, and `cargo_package`. All other fields are optional and fall back
+to built-in defaults.
 
 ## Full reference
 
@@ -55,16 +58,17 @@ Values are resolved in order: **CLI flags > steampipe.toml > built-in defaults**
 
 ## Supported display + screenshot-backend matrix
 
-The compositor and screenshot backend are not independent. `cluster-ctl` rejects
-incompatible combinations at startup with a pointer to the right pair.
+The compositor and screenshot backend are not independent. `cluster-ctl`
+rejects `grim` with `*-gpu` displays and `vnc` outside `sway` / `sway-gpu` at
+startup.
 
 | `--display`   | `--screenshot-backend grim` | `--screenshot-backend vnc` | Notes                                                      |
 | ------------- | --------------------------- | -------------------------- | ---------------------------------------------------------- |
 | `headless`    | n/a                         | n/a                        | No compositor; visual testing disabled.                    |
 | `sway`        | ✅ supported (default)      | ✅ supported               | Default for non-GPU runs. Captures via the Wayland socket. |
 | `sway-gpu`    | ❌ rejected                 | ✅ supported               | GPU display modes have no host-visible Wayland socket; use VNC. |
-| `weston`      | ❌ rejected                 | ❌ rejected                | Experimental — the visual harness has no Weston readiness probe. |
-| `weston-gpu`  | ❌ rejected                 | ❌ rejected                | Experimental — same reason as `weston`.                    |
+| `weston`      | ⚠️ unsupported (not rejected at startup) | ❌ rejected | Experimental — visual harness has no Weston readiness probe. |
+| `weston-gpu`  | ❌ rejected                 | ❌ rejected                | Experimental — GPU display rejects `grim`; `vnc` requires sway. |
 
 Visual scenes (`[visual]` block in `steampipe.toml`, `cluster-ctl visual ...`)
 and the fixture golden regenerator require **sway**: readiness checks call
