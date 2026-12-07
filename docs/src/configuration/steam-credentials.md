@@ -197,18 +197,21 @@ default `runners`).
 ## Warming sessions
 
 ```bash
-cluster-ctl --vm-count 7 steam warm --runners-dir ./result
+cluster-ctl --vm-count 7 steam warm --runners-dir ./result-login
 ```
 
-`steam warm [target]` no longer creates or refreshes GUI-valid sessions. Run
+`steam warm [target]` stops each target VM before booting it and requires a
+runner that mounts `loginStateDir` (for example `./result-login` from a flake
+build or `/etc/steampipe/login-runners` from the NixOS module), so run it while
+slots are idle. It no longer creates or refreshes GUI-valid sessions; run
 `cluster-ctl steam login <vm> --force` when `steam accounts` reports a VM as
 not GUI-valid.
 
 Use the same VM targets as for login:
 
 ```bash
-cluster-ctl --vm-count 7 steam warm vm-3 --runners-dir ./result
-cluster-ctl --vm-count 7 steam warm -+ vm-3 --runners-dir ./result
+cluster-ctl --vm-count 7 steam warm vm-3 --runners-dir ./result-login
+cluster-ctl --vm-count 7 steam warm -+ vm-3 --runners-dir ./result-login
 ```
 
 Check GUI session state with `cluster-ctl steam accounts`. If it shows

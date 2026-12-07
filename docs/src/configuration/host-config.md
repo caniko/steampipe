@@ -243,11 +243,12 @@ Discovery trace:
   4. /etc/steampipe/module.json                        (selected)
 ```
 
-The login-runner field should show the same source:
+Verify that `/etc/steampipe/module.json` records `loginRunnersDir` and that the
+symlink target exists:
 
-```text
-Resolved values:
-  loginRunnersDir  /etc/steampipe/login-runners        /etc/steampipe/module.json
+```bash
+jq -r .loginRunnersDir /etc/steampipe/module.json
+test -d /etc/steampipe/login-runners
 ```
 
 ## Hand-written walkthrough

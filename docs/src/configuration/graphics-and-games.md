@@ -7,8 +7,8 @@ ones use software rendering by design, and where game rendering remains limited.
 
 | VM class | What runs | GPU needed? | Default hypervisor |
 | --- | --- | --- | --- |
-| `services.steampipe-cluster.loginRunners` | Steam login wizard (CEF/GTK) | No, uses llvmpipe | QEMU without virtio-gpu |
-| `services.steampipe-cluster.runners` | `cluster-ctl steam warm` (`DisplayMode::Headless`) | No, no compositor | cloud-hypervisor |
+| `services.steampipe-cluster.loginRunners` | Steam login wizard (CEF/GTK); mounts `loginStateDir` (also used for `steam check` / `steam warm` via `--runners-dir /etc/steampipe/login-runners`) | No, uses llvmpipe | QEMU without virtio-gpu |
+| `services.steampipe-cluster.runners` | Host-level headless runtime VMs (`cluster-ctl up` outside a project root; does not mount `loginStateDir`) | No (no virtio-gpu; software rendering enabled) | cloud-hypervisor |
 | `mkTestCluster` headless flavours | Project test binary, server, simulation, or headless game | No | cloud-hypervisor |
 | `mkTestCluster` graphical flavours (`graphics = true`, default) | Project test binary with rendered output, UI, visual fixtures, or games | Optional (QEMU virtio-gpu default; `crosvm` deprecated alternate) | QEMU (with `crosvm` as a deprecated alternate graphics path) |
 
@@ -19,8 +19,11 @@ The NixOS host-module classes are:
 - `services.steampipe-cluster.loginRunners`
 - `services.steampipe-cluster.runners`
 
-Neither class runs games: login runners host the Steam login wizard, and
-runtime runners handle warm/check flows. Both optimize for reliability over GPU
+Neither class runs games: `loginRunners` hosts the Steam login wizard and mounts
+`loginStateDir` (so it also backs `steam check` and `steam warm` when passed as
+`--runners-dir /etc/steampipe/login-runners`), while `runners` provides
+host-level headless runtime VMs for `cluster-ctl up` outside a project root
+without mounting `loginStateDir`. Both optimize for reliability over GPU
 throughput.
 
 The Steam login wizard (CEF + GTK) renders on Mesa llvmpipe without a GPU
