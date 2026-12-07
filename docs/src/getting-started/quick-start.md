@@ -148,9 +148,15 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 cluster-ctl --vm-count 7 down
 ```
 
-Only if you created the bridge manually with `net-up` **and** no other cluster
-uses it (skip this on NixOS hosts managed by `services.steampipe-cluster`):
+Only if you created the bridge manually with `net-up` **and** confirmed all VMs
+and other clusters using the network are stopped (skip this on NixOS hosts
+managed by `services.steampipe-cluster`, where `net-down` can delete the
+module-managed bridge and shared `ip cluster` nftables table), tear down the
+network and delete only the TAP devices created by that manual setup (`down`
+releases the slot claims before `net-down`, so `net-down` leaves those TAPs
+behind):
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-down
+for i in 1 2 3 4 5 6 7; do sudo ip tuntap del dev "tap-vm-$i" mode tap; done
 ```

@@ -298,11 +298,17 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 cluster-ctl --vm-count 7 down
 ```
 
-Only if you created the bridge manually with `net-up` **and** no other cluster
-uses it (skip this on NixOS hosts managed by `services.steampipe-cluster`):
+Only if you created the bridge manually with `net-up` **and** confirmed all VMs
+and other clusters using the network are stopped (skip this on NixOS hosts
+managed by `services.steampipe-cluster`, where `net-down` can delete the
+module-managed bridge and shared `ip cluster` nftables table), tear down the
+network and delete only the TAP devices created by that manual setup (`down`
+releases the slot claims before `net-down`, so `net-down` leaves those TAPs
+behind):
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-down
+for i in 1 2 3 4 5 6 7; do sudo ip tuntap del dev "tap-vm-$i" mode tap; done
 ```
 
 ---
@@ -384,11 +390,11 @@ Each VM's MAC address is deterministic (`52:54:00:cb:00:0N`).
 
 ### Tearing down
 
-```bash
-sudo cluster-ctl --vm-count 7 net-down
-```
-
-Removes all TAP devices, the bridge, and the nftables `cluster` table.
+Stop all VMs using the network first, then follow the guarded teardown
+instructions in [Tear down](#7-tear-down) (and
+[Cluster Network](docs/src/networking/cluster-network.md#tearing-down)). Skip
+`net-down` on NixOS hosts managed by `services.steampipe-cluster` because it can
+delete the module-managed bridge and the shared `ip cluster` nftables table.
 
 ### Custom nft path
 
@@ -955,20 +961,27 @@ cluster-ctl completions fish > ~/.config/fish/completions/cluster-ctl.fish
 
 ## Multiple clusters
 
-Run independent clusters simultaneously with the `--cluster` flag:
+Run independent clusters simultaneously on one shared bridge and slot pool with
+the `--cluster` flag (`--cluster` separates state directories and slot claims,
+not networking). Set up the shared network once (skip `net-up` on NixOS hosts
+managed by `services.steampipe-cluster`), and build each runner directory to
+cover all seven leaseable slots (`vm-1` through `vm-7`) so leased slot IDs match
+available runners:
 
 ```bash
-# Start a "nightly" cluster
-sudo cluster-ctl --vm-count 7 --cluster nightly net-up
-cluster-ctl --vm-count 7 --cluster nightly up --runners-dir ./result
+# Set up the shared 7-slot bridge once (manual hosts only)
+sudo cluster-ctl --vm-count 7 net-up
 
-# Start a "feature-branch" cluster with 3 VMs
-sudo cluster-ctl --vm-count 3 --cluster feature net-up
+# Start a "nightly" cluster using 4 slots
+cluster-ctl --vm-count 4 --cluster nightly up --runners-dir ./result
+
+# Start a "feature" cluster using the remaining 3 slots
 cluster-ctl --vm-count 3 --cluster feature up --runners-dir ./result-feature
 ```
 
 Each cluster has its own state directory
-(`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and can be managed independently.
+(`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and slot claims, while sharing
+`br-cluster`, the `tap-vm-*` pool, and the `ip cluster` nftables table.
 
 Set the default cluster name in `steampipe.toml`:
 

@@ -27,16 +27,23 @@ Each VM's MAC address is deterministic (`52:54:00:cb:00:0N`).
 
 ## Tearing down
 
-Run `net-down` **only** on a network you created manually with `net-up` when no
-other cluster uses it (skip on NixOS hosts managed by
-`services.steampipe-cluster`, where `net-down` can delete the module-managed
-bridge):
+Stop all VMs using the network first. Run `net-down` **only** on a network you
+created manually with `net-up` when no other cluster uses it (skip on NixOS
+hosts managed by `services.steampipe-cluster`, where `net-down` can delete the
+module-managed bridge and the shared `ip cluster` nftables table):
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-down
 ```
 
-Removes claimed TAP devices, the bridge, and the nftables `cluster` table.
+`net-down` removes currently claimed TAP devices, the bridge, and the shared
+`ip cluster` nftables table. Because `down` releases slot claims before
+`net-down` runs, delete only the TAP devices created by that manual setup once
+you confirm the network is idle:
+
+```bash
+for i in 1 2 3 4 5 6 7; do sudo ip tuntap del dev "tap-vm-$i" mode tap; done
+```
 
 ## Custom nft path
 
@@ -46,17 +53,24 @@ sudo cluster-ctl --vm-count 7 net-up --nft /run/current-system/sw/bin/nft
 
 ## Multiple clusters
 
-Run independent clusters simultaneously with the `--cluster` flag:
+Run independent clusters simultaneously on one shared bridge and slot pool with
+the `--cluster` flag (`--cluster` separates state directories and slot claims,
+not networking). Set up the shared network once (skip `net-up` on NixOS hosts
+managed by `services.steampipe-cluster`), and build each runner directory to
+cover all seven leaseable slots (`vm-1` through `vm-7`) so leased slot IDs match
+available runners:
 
 ```bash
-# Start a "nightly" cluster
-sudo cluster-ctl --vm-count 7 --cluster nightly net-up
-cluster-ctl --vm-count 7 --cluster nightly up --runners-dir ./result
+# Set up the shared 7-slot bridge once (manual hosts only)
+sudo cluster-ctl --vm-count 7 net-up
 
-# Start a "feature-branch" cluster with 3 VMs
-sudo cluster-ctl --vm-count 3 --cluster feature net-up
+# Start a "nightly" cluster using 4 slots
+cluster-ctl --vm-count 4 --cluster nightly up --runners-dir ./result
+
+# Start a "feature" cluster using the remaining 3 slots
 cluster-ctl --vm-count 3 --cluster feature up --runners-dir ./result-feature
 ```
 
 Each cluster gets its own state directory
-(`$XDG_STATE_HOME/steampipe/<cluster-name>/`).
+(`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and slot claims, while sharing
+`br-cluster`, the `tap-vm-*` pool, and the `ip cluster` nftables table.

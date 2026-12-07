@@ -13,17 +13,22 @@ When another cluster declared by `services.steampipe-cluster` shares
 first through its own teardown command before running the fixture diagnostic.
 
 If a module-managed `br-cluster` bridge is missing on a NixOS host, restore it
-through the host's configured NixOS deployment procedure (on hosts without the
-NixOS module, run `sudo nix run ./tests/fixture#cluster-fixture-net-up`
-instead).
+through the host's configured NixOS deployment procedure. On hosts without the
+NixOS module, first set `tap_owner = "<your-user>"` under `[network]` in
+`tests/fixture/steampipe.toml` so the unprivileged VM can open the TAP device,
+then run `sudo nix run ./tests/fixture#cluster-fixture-net-up`.
 
-The diagnostic itself does not need `sudo` when `br-cluster` already exists.
-Network setup remains a host prerequisite; run the fixture `net-up` wrapper
-from an interactive sudo-capable shell only when the bridge is absent.
+The diagnostic itself does not need `sudo` when `br-cluster` and an
+operator-accessible TAP device already exist. Network setup remains a host
+prerequisite; run the fixture `net-up` wrapper from an interactive sudo-capable
+shell only when the bridge is absent.
 
-Then from the steampipe repo root:
+Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
+tighten its permissions once in a fresh checkout before running from the
+steampipe repo root:
 
 ```bash
+chmod 600 tests/fixture/cluster_key
 just diag-fixture                       # foot-banner workload, teardown on exit
 just diag-fixture-keep                  # same, but leave VM running
 just diag-fixture --workload vkcube-frozen

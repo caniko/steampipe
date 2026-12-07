@@ -5,9 +5,12 @@ capture path. It exists for contributors who need to decide whether a failure is
 in the VM boot path, sway readiness, GPU/Vulkan setup, grim capture, wayvnc
 capture, or the committed golden image.
 
-Run it from the repository root:
+Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
+tighten its permissions once in a fresh checkout, then run from the repository
+root:
 
 ```bash
+chmod 600 tests/fixture/cluster_key
 just diag-fixture
 just diag-fixture-keep
 just diag-fixture --workload vkcube-frozen
