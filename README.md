@@ -538,16 +538,21 @@ starts `sway` and `wayvnc`, and waits on stdin until you press Enter. Complete
 Steam login over VNC, press Enter in the CLI so `cluster-ctl` stops the login
 VM (attempting a graceful Steam exit, then stopping the hypervisor), then
 verify while the slot is idle with
-`cluster-ctl steam check <vm> --runners-dir <login-runner-dir>` (using a runner
-that mounts the saved `loginStateDir` share). If stdin hits
-EOF or is nonblocking, the command returns with the VM left running (clean it
-up with `cluster-ctl down`). Manual VNC bypasses the Guard prompt provider, so
-its stdin wait is not disabled by `--non-interactive`.
+`cluster-ctl --vm-count 7 steam check <vm> --runners-dir ./result-login` (using
+the same cluster/lock settings and a runner that mounts the saved
+`loginStateDir` share). If stdin hits EOF or is nonblocking, the command returns
+with the VM left running—clean it up using the same cluster and lock settings
+(for example `cluster-ctl --vm-count 7 down`). Manual VNC bypasses the Guard
+prompt provider, so its stdin wait is not disabled by `--non-interactive`.
 
 ### Checking Steam health
 
+Run `steam check` only on idle slots: it stops each target VM before booting
+its probe. Point `--runners-dir` at a login or runtime runner directory that
+mounts the saved `loginStateDir` share (such as `./result-login`):
+
 ```bash
-cluster-ctl --vm-count 7 steam check --runners-dir ./result
+cluster-ctl --vm-count 7 steam check --runners-dir ./result-login
 ```
 
 Boots VMs one at a time and checks that:

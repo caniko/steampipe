@@ -179,7 +179,9 @@ promoting it and updating `tests/fixture/golden/MANIFEST.toml`.
 
 The standalone regenerator below is **QEMU-only** and cannot reproduce the
 committed crosvm `uifull` golden; promoting its captures is an intentional
-baseline change. It requires a clean checkout with a committed `flake.lock`,
+baseline change. It requires `oxipng` available as a host command on `PATH`
+(the dev shell does not provide it), a clean checkout with a committed
+`flake.lock`,
 `chmod 600 tests/fixture/cluster_key` (Git tracks `100644`, which OpenSSH can
 reject in a fresh checkout), passwordless `sudo`, an isolated fixture network
 with no pre-existing `br-cluster` bridge, `tap-vm-1` interface, or `ip cluster`

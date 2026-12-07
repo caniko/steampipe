@@ -41,8 +41,9 @@ command:
 3. Types the credentials into the real Steam GUI.
 4. Gets a one-time Steam Guard code when Steam requires one, via the host
    dialog, `--code`, or `STEAMPIPE_GUARD_CODE`.
-5. Accepts the session only after the in-VM Steam client writes GUI login
-   evidence into the mounted `loginStateDir` share.
+5. Accepts the session only after validating GUI login evidence inside the
+   guest Steam directory; this check does not itself prove host persistence,
+   which requires the writable `loginStateDir` share to be mounted into the VM.
 
 Host-side Steam Vent/JWT artifacts are diagnostic only. They do not make
 `steam accounts` report `OK`; the VM client must produce both
@@ -130,11 +131,13 @@ stdin until you press Enter. Run `vncviewer 10.0.100.N:5900`, complete login
 and Steam Guard in the window, press Enter in the CLI so `cluster-ctl` stops
 the login VM (it attempts a graceful Steam exit, then stops the hypervisor),
 then verify while the slot is idle with
-`cluster-ctl steam check <vm> --runners-dir <login-runner-dir>` (using a runner
-that mounts the saved `loginStateDir` share). If
-stdin reaches EOF or is nonblocking, `cluster-ctl` returns with the VM left
-running (tear it down later with `cluster-ctl down`). Manual VNC bypasses the
-Guard prompt provider, so its stdin wait is not disabled by `--non-interactive`.
+`cluster-ctl --vm-count 7 steam check <vm> --runners-dir ./result-login` (using
+the same cluster/lock settings and a runner that mounts the saved
+`loginStateDir` share). If stdin reaches EOF or is nonblocking, `cluster-ctl`
+returns with the VM left running—tear it down later with the same cluster and
+lock settings (for example `cluster-ctl --vm-count 7 down`). Manual VNC bypasses
+the Guard prompt provider, so its stdin wait is not disabled by
+`--non-interactive`.
 
 ## Steam Guard dialog helper
 
