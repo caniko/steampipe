@@ -42,7 +42,7 @@ work from any directory:
 
 ```bash
 cluster-ctl steam info
-cluster-ctl steam check
+cluster-ctl steam check --runners-dir /etc/steampipe/login-runners  # where NixOS login runners mount loginStateDir
 ```
 
 See [Global host config](../configuration/host-config.md) for the schema and

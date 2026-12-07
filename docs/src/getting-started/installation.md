@@ -96,13 +96,14 @@ creates the key on the host; the second embeds the public key in the VM closure.
    cluster-ctl steam info
    ```
 
-8. If `runners.enable = true;`, start the cluster or warm/check Steam from any
-   directory:
+8. If `runners.enable = true;`, start the cluster or warm Steam from any
+   directory (and if `loginRunners.enable = true;`, verify saved Steam logins
+   against the login runners that mount `loginStateDir`):
 
    ```bash
    cluster-ctl up
-   cluster-ctl steam check
    cluster-ctl steam warm
+   cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
    ```
 
 `nixos-rebuild switch` sets up:
@@ -115,8 +116,10 @@ creates the key on the host; the second embeds the public key in the VM closure.
 - `/etc/steampipe/login-runners/` when `loginRunners.enable = true;`.
 - `/etc/steampipe/runners/` when `runners.enable = true;`.
 
-By default, the module uses QEMU without virtio-gpu for login runners and
-cloud-hypervisor for headless runtime runners that warm/check Steam.
+By default, the module uses QEMU without virtio-gpu for login runners (which
+mount `loginStateDir` for `steam login` and `steam check --runners-dir
+/etc/steampipe/login-runners`) and cloud-hypervisor for headless runtime
+runners.
 
 To pin a different binary derivation, set `services.steampipe-cluster.package`.
 See [Global host config](../configuration/host-config.md) for the host-config
