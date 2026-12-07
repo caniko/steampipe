@@ -44,18 +44,21 @@ below; retired implementation plans are kept in Git history.
 
 ## Open Hardening Items
 
-### S1 — Tracing subscriber is never installed (high impact, low effort)
+### S1 — Standalone CLI does not install a tracing subscriber (high impact, low effort)
 
 [src/bin/cluster-ctl.rs](https://github.com/caniko/steampipe/blob/4a651010d4dc495a86e58b4a583dacb83120195e/src/bin/cluster-ctl.rs) does not initialize a
-`tracing-subscriber`, even though `tracing-subscriber` is a direct dependency in
-[Cargo.toml](https://github.com/caniko/steampipe/blob/4a651010d4dc495a86e58b4a583dacb83120195e/Cargo.toml). Every `tracing::warn!` call — including
+`tracing-subscriber` for standalone CLI invocations, even though
+`tracing-subscriber` is a direct dependency in
+[Cargo.toml](https://github.com/caniko/steampipe/blob/4a651010d4dc495a86e58b4a583dacb83120195e/Cargo.toml).
+In standalone CLI runs, every `tracing::warn!` call — including
 memory-admission gate disengagement in
 [src/core/admission.rs](https://github.com/caniko/steampipe/blob/4a651010d4dc495a86e58b4a583dacb83120195e/src/core/admission.rs#L59-L82) — is silently
-dropped, and MCP tool calls leave no host-side trace log.
+dropped. (MCP `serve_stdio` in `crates/mcp-layer/src/lib.rs` already installs a
+stderr subscriber; MCP log filtering or persistence is separate work.)
 
-**Next action:** Initialize a `tracing_subscriber::fmt` subscriber (writing to
-stderr so MCP stdio JSON-RPC stays clean) driven by `RUST_LOG`, and document the
-env var in [Installation](../getting-started/installation.md).
+**Next action:** Initialize a `tracing_subscriber::fmt` subscriber for
+standalone CLI invocations (writing to stderr) driven by `RUST_LOG`, and
+document the env var in [Installation](../getting-started/installation.md).
 
 ### S3 — Supply-chain audit gate is not wired into CI or flake checks (medium impact, low effort; partial)
 

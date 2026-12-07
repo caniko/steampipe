@@ -60,12 +60,13 @@ which:
 - Adds the `gfxstream` and `aemu` inputs needed for Mesa Venus.
 
 Without those patches, plain `nixpkgs.crosvm` can SIGSYS-crash on hosts with
-kernel >= 6.13 and glibc >= 2.40. Upstream PR `NixOS/nixpkgs#517363` tracks
-shipping and widening the seccomp policies in nixpkgs; only drop our
-policy-install and syscall-widening patches once our nixpkgs pin actually
-supplies that fix (not merely when upstream merges). The `gfxstream`/`aemu`
-inputs and per-flavour `patchCrosvmGpuParams` rewrite live independently of
-that PR.
+kernel >= 6.13 and glibc >= 2.40. Upstream PR `NixOS/nixpkgs#517363` is
+historical (it closed unmerged after the reported `MADV_GUARD_INSTALL` failure
+was fixed upstream). Only drop our policy-install and syscall-widening patches
+after verifying at the pinned `nixpkgs` revision that both syscall allowances
+(`PR_SET_NAME` and `MADV_GUARD_INSTALL`) and the external seccomp policy-file
+behavior work without our overlay. The `gfxstream`/`aemu` inputs and
+per-flavour `patchCrosvmGpuParams` rewrite live independently of that PR.
 
 ## Known limitation: heavy Vulkan loads
 

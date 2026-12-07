@@ -47,7 +47,12 @@ cluster-ctl steam info
 See [Global host config](../configuration/host-config.md) for the schema and
 how the tool finds the config.
 
-## 2. Set up networking
+## 2. Set up networking (manual / non-NixOS hosts only)
+
+On a NixOS host managed by `services.steampipe-cluster`, **skip `net-up` and
+`net-down`**: the NixOS module already manages `br-cluster`, TAP devices, and
+NAT (`net-up` fails on an existing bridge and `net-down` can delete it). For a
+manually managed network:
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-up
@@ -117,7 +122,11 @@ cluster-ctl --vm-count 7 steam login \
 
 ## 4. Start VMs
 
+If you stepped outside your project directory for the NixOS login/check steps,
+return to your game checkout first:
+
 ```bash
+cd /path/to/your-game
 cluster-ctl --vm-count 7 up --runners-dir ./result
 ```
 
@@ -137,5 +146,8 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 
 ```bash
 cluster-ctl --vm-count 7 down
+# Only on manually managed (non-NixOS-module) networks:
+sudo cluster-ctl --vm-count 7 net-down
+```
 sudo cluster-ctl --vm-count 7 net-down
 ```

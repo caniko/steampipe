@@ -163,7 +163,12 @@ host_ip = "10.0.100.254"
 udp_port = 27100
 ```
 
-### 2. Set up networking
+### 2. Set up networking (manual / non-NixOS hosts only)
+
+On a NixOS host managed by `services.steampipe-cluster`, **skip `net-up` and
+`net-down`**: the NixOS module already manages `br-cluster`, TAP devices, and
+NAT (`net-up` fails on an existing bridge and `net-down` can delete it). For a
+manually managed network:
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-up
@@ -244,7 +249,18 @@ agent-only SSH decryption is not guaranteed).
 
 ### 4. Optionally verify Steam sessions
 
+On a NixOS host (still outside a project tree so the CLI uses the NixOS
+module's SSH user and key):
+
 ```bash
+cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
+```
+
+Or on a non-NixOS host with a project runner that mounts the saved
+`loginStateDir` share:
+
+```bash
+cd /path/to/your-game
 cluster-ctl --vm-count 7 steam check --runners-dir ./result
 ```
 
@@ -257,7 +273,10 @@ by default, so a runner without that mount reports a valid login as missing).
 
 ### 5. Start VMs
 
+Return to your game checkout before starting project VMs:
+
 ```bash
+cd /path/to/your-game
 cluster-ctl --vm-count 7 up --runners-dir ./result
 ```
 
@@ -277,6 +296,7 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 
 ```bash
 cluster-ctl --vm-count 7 down
+# Only on manually managed (non-NixOS-module) networks; skip on NixOS module hosts:
 sudo cluster-ctl --vm-count 7 net-down
 ```
 

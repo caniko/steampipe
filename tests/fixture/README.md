@@ -65,6 +65,7 @@ cargo run --release -- --project-root tests/fixture --vm-count 1 down
 # Or for the uifull flavor:
 nix run ./tests/fixture#cluster-1v1-uifull-down
 
+# Run net-down ONLY when this fixture created the network and no other cluster uses it:
 sudo cargo run --release -- --project-root tests/fixture --vm-count 1 net-down
 ```
 
@@ -162,9 +163,12 @@ and their metadata in `tests/fixture/golden/MANIFEST.toml`. Do not edit these
 images in place.
 
 Canonical regeneration requires a clean checkout with a committed `flake.lock`,
-passwordless `sudo`, and `vm-1` (`10.0.100.1`) available because the Rust
-regenerator currently targets `10.0.100.1` directly rather than a dynamically
-leased slot.
+passwordless `sudo`, an isolated fixture network with no pre-existing
+`br-cluster` bridge or `ip cluster` nftables table (the regenerator runs
+network teardown on exit even if network setup failed, so it can tear down
+another cluster's network), and `vm-1` (`10.0.100.1`) available because the
+Rust regenerator currently targets `10.0.100.1` directly rather than a
+dynamically leased slot.
 
 Regenerate candidates only (prefer the wrapper, or pass `--project-root .` from
 the repository root):

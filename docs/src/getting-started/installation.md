@@ -158,12 +158,23 @@ cargo install --path /path/to/steampipe
 ```
 
 Unlike the NixOS module, the bare binary does not configure the host. Create
-`~/.config/steampipe/host.json` (or a system-wide `/etc/steampipe/host.json`),
-set up networking with
-`sudo cluster-ctl --host-config "$HOME/.config/steampipe/host.json" net-up`
-(under default `sudo` settings, `cluster-ctl` otherwise looks in root's config
-rather than the operator's), and pass runner directories explicitly where
-required: `up`, `steam check`, and `steam warm` use `runnersDir`/`--runners-dir <path>`; `steam login` uses `loginRunnersDir`/`--login-runners-dir <path>`; `steam info` needs neither.
+either `~/.config/steampipe/host.json` or a system-wide `/etc/steampipe/host.json`,
+then run `net-up` from **outside a project tree** (so a discovered
+`steampipe.toml` does not supply network settings) and pass the absolute path
+to whichever JSON file you created (under default `sudo` settings, omitting
+`--host-config` looks in root's config rather than the operator's):
+
+```bash
+# If you created ~/.config/steampipe/host.json:
+sudo cluster-ctl --host-config "$HOME/.config/steampipe/host.json" net-up
+
+# If you created /etc/steampipe/host.json:
+sudo cluster-ctl --host-config /etc/steampipe/host.json net-up
+```
+
+Pass runner directories explicitly where required: `up`, `steam check`, and
+`steam warm` use `runnersDir`/`--runners-dir <path>`; `steam login` uses
+`loginRunnersDir`/`--login-runners-dir <path>`; `steam info` needs neither.
 
 ## Naming
 
