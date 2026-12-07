@@ -13,16 +13,16 @@ before running `sudo nix run ./tests/fixture#cluster-fixture-net-up`.
 
 Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
 tighten its permissions once in a fresh checkout, then run from the repository
-root. Plain `just diag-fixture` runs a default QEMU smoke probe; pass
-`--flavor uifull` to compare against the committed golden (which was captured
-on `uifull`):
+root. Both the default QEMU run and `--flavor uifull` compare captures against
+the committed `uifull` golden; pass `--flavor uifull` to select the matching
+capture environment (a healthy default QEMU run can still fail golden
+comparison):
 
 ```bash
 chmod 600 tests/fixture/cluster_key
-just diag-fixture                       # default QEMU smoke probe
-just diag-fixture --flavor uifull       # matches committed golden baseline
+just diag-fixture --flavor uifull       # matching uifull capture environment for the committed golden
+just diag-fixture                       # default QEMU flavor (still compares against the uifull golden)
 just diag-fixture-keep
-just diag-fixture --workload vkcube-frozen
 just diag-fixture --no-vnc              # skips step 4; GREEN here does not validate VNC
 ```
 

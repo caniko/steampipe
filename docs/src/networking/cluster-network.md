@@ -57,24 +57,30 @@ sudo cluster-ctl --vm-count 7 net-up --nft /run/current-system/sw/bin/nft
 Run independent clusters simultaneously on one shared bridge and slot pool with
 the `--cluster` flag (`--cluster` separates state directories and slot claims,
 not networking). Run both commands against a project root with `steampipe.toml`
-configured for a seven-slot pool (`max_vms = 7`) and a shared `--lock-dir` (in
-host-config-only mode without project configuration, `--vm-count 3` caps the
+configured for a seven-slot pool (`max_vms = 7`) and a shared, operator-writable
+absolute `--lock-dir` (reusing that same `--lock-dir` for `status` and `down`;
+in host-config-only mode without project configuration, `--vm-count 3` caps the
 lease search to `vm-1` through `vm-3`, so the second cluster cannot lease
 `vm-5` through `vm-7`). Set up the shared network once (skip `net-up` on NixOS
 hosts managed by `services.steampipe-cluster`), build each runner directory to
-cover all seven leaseable slots (`vm-1` through `vm-7`), and wait for the first
-`up` to finish before starting the second (slot claims are written after VM
-startup, not during slot selection):
+cover all seven leaseable slots (`vm-1` through `vm-7`), wait for the first `up`
+to finish, and verify with `status` that it claimed all four slots before
+starting the second (`up` writes slot claims after VM startup and can return
+successfully after a partial start):
 
 ```bash
+LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/steampipe-locks"
+mkdir -p "$LOCK_DIR"
+
 # Set up the shared 7-slot bridge once (manual hosts only)
-sudo cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 7 net-up
+sudo cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 7 net-up
 
-# Start a "nightly" cluster using 4 slots (wait for it to finish before starting the second)
-cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 4 --cluster nightly up --runners-dir ./result
+# Start a "nightly" cluster using 4 slots, then verify all 4 slots are claimed
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 4 --cluster nightly up --runners-dir ./result
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --cluster nightly status
 
-# Start a "feature" cluster using the remaining 3 slots
-cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 3 --cluster feature up --runners-dir ./result-feature
+# Start a "feature" cluster using the remaining 3 slots (reuse --lock-dir for status/down too)
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 3 --cluster feature up --runners-dir ./result-feature
 ```
 
 Each cluster gets its own state directory

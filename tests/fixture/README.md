@@ -159,8 +159,9 @@ golden dimensions and SHA-256 hashes are recorded in
 `tests/fixture/golden/MANIFEST.toml`):
 
 - `foot-banner`: title `workload-foot-banner`, app-id `workload-foot-banner`,
-  requested resolution `1280x720` (committed golden is `1280x1024`, captured on
-  `uifull` where crosvm's default output overrides sway's `1280x720` mode)
+  fullscreen inside the Sway output configured at `1280x1024` (matching the
+  committed `1280x1024` golden captured on `uifull`; `1280x720` is printed in
+  the banner text rather than requested as the Sway output mode)
 - `vkcube-frozen`: app-id `vkcube`, requested resolution `1280x720`
 - `wgpu-checker`: title `workload-wgpu-checker`, requested resolution `1280x720`
 
