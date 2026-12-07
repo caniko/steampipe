@@ -219,7 +219,9 @@ metadata, then verify the promoted set:
 cargo run --features fixture-tools -- --project-root . fixture golden verify
 ```
 
-For a legitimate golden change, follow this order:
+For a deliberate **QEMU-only** baseline change (for a same-flavor `uifull`
+refresh, use `just diag-fixture --flavor uifull` and inspect its `03-grim.png`
+instead), follow this order:
 
 1. run `./tests/fixture/golden/regenerate.sh` (or `cargo run --features fixture-tools -- --project-root . fixture golden regenerate`)
 2. review the new candidate images by eye against `MANIFEST.toml` dimensions and flavor

@@ -114,10 +114,13 @@ validator_kind = "none"
 
 ```sh
 cluster-ctl visual list
-cluster-ctl visual record vm-1 main-menu
-cluster-ctl visual bless main-menu --from run-7
-cluster-ctl visual diff main-menu --from run-7
+cluster-ctl --vm-count 7 visual record vm-1 main-menu
+cluster-ctl --vm-count 7 visual bless main-menu --from run-7
+cluster-ctl --vm-count 7 visual diff main-menu --from run-7
 ```
+
+(`visual record`, `bless`, and `diff` require `--vm-count` unless a discovered
+host config supplies the pool size; `visual list` does not.)
 
 - `visual list` prints configured scenes as `Name | Window | Backend |
   Tolerance | Golden`.

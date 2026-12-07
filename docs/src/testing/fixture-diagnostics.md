@@ -42,7 +42,7 @@ that were used.
 | `COMPOSITOR_REGRESSION` | 14 | Grim and VNC both differ from the golden. The workload, Mesa stack, compositor, or golden fixture changed. |
 | `MIXED` | 15 | Multiple buckets failed. Start with the earliest failed step. |
 | `WAYVNC_LOG_WARN` | 16 | Capture passed, but `wayvnc.log` contains a known warning signature. Inspect `06-wayvnc-log.*`. |
-| `NO_GOLDEN` | 17 | Capture succeeded but no committed golden exists. Regenerate the fixture golden before treating this as a failure. |
+| `NO_GOLDEN` | 17 | Capture succeeded but no committed golden exists. Restore the committed PNG if missing, or follow the same-flavor `uifull` refresh in `tests/fixture/README.md` for a deliberate update (avoid running the QEMU regenerator on an active shared bridge). |
 | `CLASSIFIER_BROKEN` | 99 | The classifier crashed. The step artifacts are still useful. |
 
 ## Steps

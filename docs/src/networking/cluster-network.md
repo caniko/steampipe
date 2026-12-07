@@ -73,8 +73,8 @@ slots before starting the second (`up` writes slot claims after VM startup and
 can return successfully after a partial start):
 
 ```bash
-# Reuse the pool's existing operator-writable lock dir, or create one when the pool is idle:
-LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/steampipe-locks"
+# Default pool lock dir (substitute the actual path if the pool uses a custom lock dir):
+LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/steampipe"
 mkdir -p "$LOCK_DIR"
 
 # Set up the shared 7-slot bridge once (manual hosts only)

@@ -56,7 +56,7 @@ gitignored by default. The two files you care about:
 | `COMPOSITOR_REGRESSION` | 14 | Both captures diverge from golden — workload or compositor changed. |
 | `MIXED` | 15 | Multiple categories tripped; see step results. |
 | `WAYVNC_LOG_WARN` | 16 | Everything else OK, but wayvnc.log shows a known error signature. |
-| `NO_GOLDEN` | 17 | Captures succeeded, no golden to compare to (run `golden/regenerate.sh`). |
+| `NO_GOLDEN` | 17 | Captures succeeded, no golden to compare to (restore the committed PNG if missing, or see [../README.md#golden-images](../README.md#golden-images) for a deliberate same-flavor `uifull` refresh). |
 | `CLASSIFIER_BROKEN` | 99 | The classifier crashed; step results are usable raw. |
 
 ## Verdict sanity-check (reproduction recipes)

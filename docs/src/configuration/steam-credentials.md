@@ -67,9 +67,10 @@ out or regenerating it at boot.
 ## Automated login
 
 ```bash
-cluster-ctl --credentials secrets/steam-creds.toml steam login --login-runners-dir ./result-login
+cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml steam login --login-runners-dir ./result-login
 ```
 
+Pass `--vm-count` unless a discovered host config supplies the pool size.
 Automated `steam login` boots or reuses each selected login VM, types
 credentials into the Steam GUI, and lets Steam write GUI-valid session
 artifacts to the mounted `loginStateDir` share. Configure `loginStateDir` in
@@ -178,15 +179,17 @@ not the GPU or renderer.
 cluster-ctl --vm-count 7 steam check --runners-dir ./result
 ```
 
-The check boots VMs one at a time, checks that `loginusers.vdf` contains a
-17-digit SteamID (a missing `PersonaName` is accepted), waits for Steam
-connection-log evidence that the client reached the logged-on state, and stops
-the VM via `stop_instance`.
+The check stops each target VM before booting its probe one at a time, checks
+that `loginusers.vdf` contains a 17-digit SteamID (a missing `PersonaName` is
+accepted), waits for Steam connection-log evidence that the client reached the
+logged-on state, and stops the VM via `stop_instance`. Run `steam check` while
+slots are idle—before starting the runtime cluster—so it does not stop live
+runtime VMs.
 
-After a successful login, `cluster-ctl steam check` continues to pass after
-`cluster-ctl down` and a fresh `cluster-ctl up` only when the runner mounts the
-same `loginStateDir/vm-N` share (the NixOS module mounts `loginStateDir` on
-`loginRunners`, not on its default `runners`).
+After a successful login, `cluster-ctl steam check` continues to pass across
+`down`/idle checks only when the runner mounts the same `loginStateDir/vm-N`
+share (the NixOS module mounts `loginStateDir` on `loginRunners`, not on its
+default `runners`).
 
 ## Warming sessions
 
