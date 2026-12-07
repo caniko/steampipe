@@ -81,20 +81,18 @@ cluster-ctl --vm-count 7 snapshot-save after-login
 # List snapshots
 cluster-ctl --vm-count 7 snapshot-list
 
-# Restore a snapshot (stop VMs first)
-cluster-ctl --vm-count 7 down
-cluster-ctl --vm-count 7 snapshot-restore after-login
-
 # Delete a snapshot
 cluster-ctl --vm-count 7 snapshot-delete old-snapshot
 ```
 
-Snapshots restore VM-local state only. Steam sessions persisted on a writable
+Snapshots cover VM-local state only. Steam sessions persisted on a writable
 virtiofs `loginStateDir/vm-N` share live outside the VM state directory and are
 not rolled back by snapshot restore.
 
-> **Warning:** Snapshots of running VMs may be inconsistent. Always stop VMs
-> before restoring.
+> **Warning:** Snapshots of running VMs may be inconsistent, and do not restore
+> snapshots onto running VMs. Note that `cluster-ctl down` releases the
+> cluster's VM claims while `snapshot-restore` rejects a cluster with no
+> claimed VMs, so the current CLI cannot restore a snapshot after `down`.
 
 ## Diagnostics
 

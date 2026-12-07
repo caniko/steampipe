@@ -46,9 +46,11 @@ matching `--cluster`) shows the same slot and its IP. Both can vary between
 runs as other clusters hold leases.
 
 SSH directly (add `--cluster fixture-uifull` to the `status` command for the
-`uifull` flavor):
+`uifull` flavor; Git tracks `tests/fixture/cluster_key` with mode `100644`, so
+run `chmod 600 tests/fixture/cluster_key` in a fresh checkout before direct SSH):
 
 ```sh
+chmod 600 tests/fixture/cluster_key
 VM_IP="$(cargo run --release -- --project-root tests/fixture --vm-count 1 status \
   | awk '/^vm-[0-9]+/ { print $2; exit }')"
 ssh -i tests/fixture/cluster_key \
@@ -64,9 +66,15 @@ ssh -i tests/fixture/cluster_key \
 cargo run --release -- --project-root tests/fixture --vm-count 1 down
 # Or for the uifull flavor:
 nix run ./tests/fixture#cluster-1v1-uifull-down
+```
 
-# Run net-down ONLY when this fixture created the network and no other cluster uses it:
+Only if this fixture created the isolated network **and** no other cluster uses
+it, tear down the bridge and remove `tap-vm-1` (`down` releases the claim before
+`net-down`, so `net-down` leaves `tap-vm-1` behind):
+
+```sh
 sudo cargo run --release -- --project-root tests/fixture --vm-count 1 net-down
+sudo ip tuntap del dev tap-vm-1 mode tap
 ```
 
 By default, cluster state lives under `$XDG_STATE_HOME/steampipe/fixture/`.
@@ -163,12 +171,15 @@ and their metadata in `tests/fixture/golden/MANIFEST.toml`. Do not edit these
 images in place.
 
 Canonical regeneration requires a clean checkout with a committed `flake.lock`,
-passwordless `sudo`, an isolated fixture network with no pre-existing
-`br-cluster` bridge or `ip cluster` nftables table (the regenerator runs
-network teardown on exit even if network setup failed, so it can tear down
-another cluster's network), and `vm-1` (`10.0.100.1`) available because the
-Rust regenerator currently targets `10.0.100.1` directly rather than a
-dynamically leased slot.
+`chmod 600 tests/fixture/cluster_key` (Git tracks `100644`, which OpenSSH can
+reject in a fresh checkout), passwordless `sudo`, an isolated fixture network
+with no pre-existing `br-cluster` bridge, `tap-vm-1` interface, or `ip cluster`
+nftables table (the regenerator runs network teardown on exit even if network
+setup failed, so it can tear down another cluster's network, and leaves
+`tap-vm-1` behind after `down`/`net-down` unless removed with
+`sudo ip tuntap del dev tap-vm-1 mode tap` on that isolated network), and
+`vm-1` (`10.0.100.1`) available because the Rust regenerator currently targets
+`10.0.100.1` directly rather than a dynamically leased slot.
 
 Regenerate candidates only (prefer the wrapper, or pass `--project-root .` from
 the repository root):

@@ -8,20 +8,14 @@ failures into the buckets the visual-testing plan addresses.
 On any host, the diagnostic requires an active `br-cluster` bridge and an
 available, non-conflicting VM slot in the `tap-vm-*` pool.
 
-Host-specific note (maintainer workstation example): when another cluster
-declared by `services.steampipe-cluster` shares `br-cluster` and the `tap-vm-*`
-pool on the same machine, stop it first before running the fixture diagnostic:
+When another cluster declared by `services.steampipe-cluster` shares
+`br-cluster` and the `tap-vm-*` pool on the same machine, stop that cluster
+first through its own teardown command before running the fixture diagnostic.
 
-```bash
-nix run /data/nvme0/can/Projects/solo/game-dev/regicide#cluster-tournament-down
-```
-
-If `br-cluster` is missing on that NixOS host, deploy its host config (on other
-hosts, run `sudo nix run ./tests/fixture#cluster-fixture-net-up` instead):
-
-```bash
-cd /data/nvme0/can/Projects/canix && canix deploy switch atlas
-```
+If a module-managed `br-cluster` bridge is missing on a NixOS host, restore it
+through the host's configured NixOS deployment procedure (on hosts without the
+NixOS module, run `sudo nix run ./tests/fixture#cluster-fixture-net-up`
+instead).
 
 The diagnostic itself does not need `sudo` when `br-cluster` already exists.
 Network setup remains a host prerequisite; run the fixture `net-up` wrapper

@@ -296,7 +296,12 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 
 ```bash
 cluster-ctl --vm-count 7 down
-# Only on manually managed (non-NixOS-module) networks; skip on NixOS module hosts:
+```
+
+Only if you created the bridge manually with `net-up` **and** no other cluster
+uses it (skip this on NixOS hosts managed by `services.steampipe-cluster`):
+
+```bash
 sudo cluster-ctl --vm-count 7 net-down
 ```
 
@@ -339,12 +344,6 @@ udp_port = 27100
 # ─── Cluster identity (for multi-cluster setups) ───
 [cluster]
 name = "default"
-
-# ─── Per-VM resource overrides ───
-[[vm]]
-index = 1
-ram_mb = 4096
-cpus = 2
 ```
 
 ### Configuration priority
@@ -530,7 +529,9 @@ When a VM has no configured credentials, `steam login` boots a 4GB login VM,
 starts `sway` and `wayvnc`, and waits on stdin until you press Enter. Complete
 Steam login over VNC, press Enter in the CLI so `cluster-ctl` stops the login
 VM (attempting a graceful Steam exit, then stopping the hypervisor), then
-verify with `cluster-ctl steam accounts`. If stdin hits
+verify while the slot is idle with
+`cluster-ctl steam check <vm> --runners-dir <login-runner-dir>` (using a runner
+that mounts the saved `loginStateDir` share). If stdin hits
 EOF or is nonblocking, the command returns with the VM left running (clean it
 up with `cluster-ctl down`). Manual VNC bypasses the Guard prompt provider, so
 its stdin wait is not disabled by `--non-interactive`.
@@ -888,20 +889,18 @@ cluster-ctl --vm-count 7 snapshot-save after-login
 # List snapshots
 cluster-ctl --vm-count 7 snapshot-list
 
-# Restore a snapshot
-cluster-ctl --vm-count 7 down  # stop VMs first
-cluster-ctl --vm-count 7 snapshot-restore after-login
-
 # Delete a snapshot
 cluster-ctl --vm-count 7 snapshot-delete old-snapshot
 ```
 
-Snapshots restore VM-local state only. A Steam session on a writable virtiofs
+Snapshots cover VM-local state only. A Steam session on a writable virtiofs
 `loginStateDir/vm-N` share survives through the separate host share and is not
 rolled back by snapshot restore.
 
-> **Warning:** Snapshots of running VMs may be inconsistent. Always stop VMs
-> before restoring.
+> **Warning:** Snapshots of running VMs may be inconsistent, and do not restore
+> snapshots onto running VMs. Note that `cluster-ctl down` releases the
+> cluster's VM claims while `snapshot-restore` rejects a cluster with no
+> claimed VMs, so the current CLI cannot restore a snapshot after `down`.
 
 ---
 

@@ -27,11 +27,16 @@ Each VM's MAC address is deterministic (`52:54:00:cb:00:0N`).
 
 ## Tearing down
 
+Run `net-down` **only** on a network you created manually with `net-up` when no
+other cluster uses it (skip on NixOS hosts managed by
+`services.steampipe-cluster`, where `net-down` can delete the module-managed
+bridge):
+
 ```bash
 sudo cluster-ctl --vm-count 7 net-down
 ```
 
-Removes all TAP devices, the bridge, and the nftables `cluster` table.
+Removes claimed TAP devices, the bridge, and the nftables `cluster` table.
 
 ## Custom nft path
 

@@ -146,8 +146,11 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 
 ```bash
 cluster-ctl --vm-count 7 down
-# Only on manually managed (non-NixOS-module) networks:
-sudo cluster-ctl --vm-count 7 net-down
 ```
+
+Only if you created the bridge manually with `net-up` **and** no other cluster
+uses it (skip this on NixOS hosts managed by `services.steampipe-cluster`):
+
+```bash
 sudo cluster-ctl --vm-count 7 net-down
 ```

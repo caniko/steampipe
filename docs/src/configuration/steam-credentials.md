@@ -128,7 +128,9 @@ The fallback boots the 4 GiB login VM, mounts `loginStateDir/vm-N` at
 stdin until you press Enter. Run `vncviewer 10.0.100.N:5900`, complete login
 and Steam Guard in the window, press Enter in the CLI so `cluster-ctl` stops
 the login VM (it attempts a graceful Steam exit, then stops the hypervisor),
-then verify with `cluster-ctl steam accounts`. If
+then verify while the slot is idle with
+`cluster-ctl steam check <vm> --runners-dir <login-runner-dir>` (using a runner
+that mounts the saved `loginStateDir` share). If
 stdin reaches EOF or is nonblocking, `cluster-ctl` returns with the VM left
 running (tear it down later with `cluster-ctl down`). Manual VNC bypasses the
 Guard prompt provider, so its stdin wait is not disabled by `--non-interactive`.

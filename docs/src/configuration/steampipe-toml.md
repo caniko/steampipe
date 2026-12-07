@@ -39,13 +39,7 @@ udp_port = 27100
 [cluster]
 name = "default"
 graphics = true                    # qemu default; false selects cloud-hypervisor
-hypervisor = "crosvm"              # optional deprecated graphical escape hatch
-
-# Per-VM resource overrides
-[[vm]]
-index = 1
-ram_mb = 4096
-cpus = 2
+# hypervisor = "crosvm"            # optional deprecated graphical escape hatch
 ```
 
 ## Configuration priority
