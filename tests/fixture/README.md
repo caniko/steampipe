@@ -171,7 +171,15 @@ Visual assertions use known-good fixture VM frames from `tests/fixture/golden/`
 and their metadata in `tests/fixture/golden/MANIFEST.toml`. Do not edit these
 images in place.
 
-Canonical regeneration requires a clean checkout with a committed `flake.lock`,
+For a **same-flavor `uifull` golden refresh** (matching the committed crosvm
+`uifull` `1280x1024` baseline), run `just diag-fixture --flavor uifull` (after
+`chmod 600 tests/fixture/cluster_key`) and inspect the `03-grim.png` artifact
+under `tests/fixture/diagnose/_run-<UTC-timestamp>/` as the candidate before
+promoting it and updating `tests/fixture/golden/MANIFEST.toml`.
+
+The standalone regenerator below is **QEMU-only** and cannot reproduce the
+committed crosvm `uifull` golden; promoting its captures is an intentional
+baseline change. It requires a clean checkout with a committed `flake.lock`,
 `chmod 600 tests/fixture/cluster_key` (Git tracks `100644`, which OpenSSH can
 reject in a fresh checkout), passwordless `sudo`, an isolated fixture network
 with no pre-existing `br-cluster` bridge, `tap-vm-1` interface, or `ip cluster`
@@ -182,8 +190,8 @@ setup failed, so it can tear down another cluster's network, and leaves
 `vm-1` (`10.0.100.1`) available because the Rust regenerator currently targets
 `10.0.100.1` directly rather than a dynamically leased slot.
 
-Regenerate candidates only (prefer the wrapper, or pass `--project-root .` from
-the repository root):
+Regenerate QEMU-only candidates (prefer the wrapper, or pass `--project-root .`
+from the repository root):
 
 ```sh
 ./tests/fixture/golden/regenerate.sh

@@ -966,18 +966,23 @@ cluster-ctl completions fish > ~/.config/fish/completions/cluster-ctl.fish
 Run independent clusters simultaneously on one shared bridge and slot pool with
 the `--cluster` flag (`--cluster` separates state directories and slot claims,
 not networking). Run both commands against a project root with `steampipe.toml`
-configured for a seven-slot pool (`max_vms = 7`) and a shared, operator-writable
-absolute `--lock-dir` (reusing that same `--lock-dir` for `status` and `down`;
-in host-config-only mode without project configuration, `--vm-count 3` caps the
-lease search to `vm-1` through `vm-3`, so the second cluster cannot lease
-`vm-5` through `vm-7`). Set up the shared network once (skip `net-up` on NixOS
-hosts managed by `services.steampipe-cluster`), build each runner directory to
-cover all seven leaseable slots (`vm-1` through `vm-7`), wait for the first `up`
-to finish, and verify with `status` that it claimed all four slots before
-starting the second (`up` writes slot claims after VM startup and can return
-successfully after a partial start):
+configured for a seven-slot pool (`max_vms = 7`) and the pool's shared,
+operator-writable absolute `--lock-dir` (reusing that same `--lock-dir` for
+`status` and `down`; in host-config-only mode without project configuration,
+`--vm-count 3` caps the lease search to `vm-1` through `vm-3`, so the second
+cluster cannot lease `vm-5` through `vm-7`). Reuse the pool's existing lock
+directory if one is already configured—pointing a second cluster at a different
+lock directory hides live claims and can let `up` stop a running VM on the same
+slot; only provision a new shared directory when the pool is idle and every
+user of the pool switches to it. Set up the shared network once (skip `net-up`
+on NixOS hosts managed by `services.steampipe-cluster`), build each runner
+directory to cover all seven leaseable slots (`vm-1` through `vm-7`), wait for
+the first `up` to finish, and verify with `status` that it claimed all four
+slots before starting the second (`up` writes slot claims after VM startup and
+can return successfully after a partial start):
 
 ```bash
+# Reuse the pool's existing operator-writable lock dir, or create one when the pool is idle:
 LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/steampipe-locks"
 mkdir -p "$LOCK_DIR"
 
@@ -986,7 +991,7 @@ sudo cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-cou
 
 # Start a "nightly" cluster using 4 slots, then verify all 4 slots are claimed
 cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 4 --cluster nightly up --runners-dir ./result
-cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --cluster nightly status
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 7 --cluster nightly status
 
 # Start a "feature" cluster using the remaining 3 slots (reuse --lock-dir for status/down too)
 cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 3 --cluster feature up --runners-dir ./result-feature
