@@ -42,7 +42,6 @@ work from any directory:
 
 ```bash
 cluster-ctl steam info
-cluster-ctl steam check --runners-dir /etc/steampipe/login-runners  # where NixOS login runners mount loginStateDir
 ```
 
 See [Global host config](../configuration/host-config.md) for the schema and
@@ -87,8 +86,9 @@ credentials configured, login boots or reuses the login VM, drives the Steam
 GUI under sway, and lets Steam write GUI-valid session artifacts into the
 mounted `loginStateDir` share; a VM without configured credentials falls back
 to manual VNC login (finish any manual VNC sessions before continuing).
-Optionally run `cluster-ctl --vm-count 7 steam check --runners-dir ./result`
-to verify sessions before starting the runtime cluster (`steam check` stops
+Optionally run `cluster-ctl steam check --runners-dir /etc/steampipe/login-runners`
+from outside a project tree (so the CLI uses the NixOS module's SSH user and
+key) to verify sessions before starting the runtime cluster (`steam check` stops
 active VMs and shuts down its own probes, and the runner passed via
 `--runners-dir` must itself mount the saved `loginStateDir` share—stock NixOS
 runtime runners do not mount it and `mkTestCluster` disables `nixosIntegration`
@@ -97,9 +97,11 @@ by default, so a runner without that mount reports a valid login as missing).
 ### Fallback: project flake (non-NixOS hosts)
 
 Without the NixOS module, configure `loginStateDir` in your discovered host
-JSON, ensure your login runners (and any runtime runners using that session)
-mount that same directory, and pass `--login-runners-dir` for both
-credential-backed GUI login and manual VNC login:
+JSON, ensure your login runners (and any runtime runners or `steam check`
+runners using that session) mount that same directory, and pass
+`--login-runners-dir` for both credential-backed GUI login and manual VNC login
+(and `--runners-dir` pointing to a runner that mounts the same `loginStateDir`
+when running `steam check`):
 
 ```bash
 # Credential-backed GUI login
