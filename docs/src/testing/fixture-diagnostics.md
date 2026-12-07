@@ -5,16 +5,25 @@ capture path. It exists for contributors who need to decide whether a failure is
 in the VM boot path, sway readiness, GPU/Vulkan setup, grim capture, wayvnc
 capture, or the committed golden image.
 
+The diagnostic requires an active `br-cluster` bridge and an available,
+operator-accessible slot in the `tap-vm-*` pool. Stop any other cluster sharing
+`br-cluster` first. On hosts without `services.steampipe-cluster`, set
+`tap_owner = "<your-user>"` under `[network]` in `tests/fixture/steampipe.toml`
+before running `sudo nix run ./tests/fixture#cluster-fixture-net-up`.
+
 Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
 tighten its permissions once in a fresh checkout, then run from the repository
-root:
+root. Plain `just diag-fixture` runs a default QEMU smoke probe; pass
+`--flavor uifull` to compare against the committed golden (which was captured
+on `uifull`):
 
 ```bash
 chmod 600 tests/fixture/cluster_key
-just diag-fixture
+just diag-fixture                       # default QEMU smoke probe
+just diag-fixture --flavor uifull       # matches committed golden baseline
 just diag-fixture-keep
 just diag-fixture --workload vkcube-frozen
-just diag-fixture --no-vnc
+just diag-fixture --no-vnc              # skips step 4; GREEN here does not validate VNC
 ```
 
 Output is written under `tests/fixture/diagnose/_run-<UTC-timestamp>/`.
@@ -26,7 +35,7 @@ that were used.
 
 | Verdict | Exit | Contributor action |
 | --- | ---: | --- |
-| `GREEN` | 0 | The fixture graphics stack, grim capture, VNC capture, and golden comparison all passed. |
+| `GREEN` | 0 | All enabled steps passed (the graphics stack, grim capture, golden comparison, and VNC capture unless `--no-vnc` skipped step 4). |
 | `VNC_CLIENT_BUG` | 11 | Grim matches the golden while VNC differs. Inspect `04-vnc.*` artifacts and the VNC capture path. |
 | `COMPOSITOR_NOT_READY` | 12 | Sway did not expose an active output or the workload window was absent. Inspect `02-compositor.*` and the guest compositor logs. |
 | `GPU_BROKEN` | 13 | DRI, `virtio_gpu`, Vulkan, `vkcube`, or `wayland-info` failed. Inspect `05-gpu.*` first. |

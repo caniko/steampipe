@@ -25,14 +25,17 @@ shell only when the bridge is absent.
 
 Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
 tighten its permissions once in a fresh checkout before running from the
-steampipe repo root:
+steampipe repo root. Plain `just diag-fixture` runs a default QEMU smoke probe;
+pass `--flavor uifull` to compare against the committed golden (which was
+captured on `uifull`):
 
 ```bash
 chmod 600 tests/fixture/cluster_key
-just diag-fixture                       # foot-banner workload, teardown on exit
+just diag-fixture                       # default QEMU smoke probe, teardown on exit
+just diag-fixture --flavor uifull       # matches committed golden baseline
 just diag-fixture-keep                  # same, but leave VM running
 just diag-fixture --workload vkcube-frozen
-just diag-fixture --no-vnc              # skip step 4 (when VNC is known broken)
+just diag-fixture --no-vnc              # skip step 4; GREEN here does not validate VNC
 ```
 
 Output lands in `tests/fixture/diagnose/_run-<UTC-timestamp>/` —
@@ -46,7 +49,7 @@ gitignored by default. The two files you care about:
 
 | Verdict | Exit | Meaning |
 |---|---|---|
-| `GREEN` | 0 | Everything works. |
+| `GREEN` | 0 | All enabled steps passed (VNC is not validated when `--no-vnc` is passed). |
 | `VNC_CLIENT_BUG` | 11 | grim matches golden, VNC does not; inspect the VNC capture path. |
 | `COMPOSITOR_NOT_READY` | 12 | Sway not painted or workload window absent. |
 | `GPU_BROKEN` | 13 | DRI / virtio_gpu / Vulkan / vkcube failed. |

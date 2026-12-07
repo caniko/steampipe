@@ -301,7 +301,8 @@ cluster-ctl --vm-count 7 down
 Only if you created the bridge manually with `net-up` **and** confirmed all VMs
 and other clusters using the network are stopped (skip this on NixOS hosts
 managed by `services.steampipe-cluster`, where `net-down` can delete the
-module-managed bridge and shared `ip cluster` nftables table), tear down the
+module-managed bridge and independently attempts to delete the `ip cluster`
+nftables table if present), tear down the
 network and delete only the TAP devices created by that manual setup (`down`
 releases the slot claims before `net-down`, so `net-down` leaves those TAPs
 behind):
@@ -394,7 +395,8 @@ Stop all VMs using the network first, then follow the guarded teardown
 instructions in [Tear down](#7-tear-down) (and
 [Cluster Network](docs/src/networking/cluster-network.md#tearing-down)). Skip
 `net-down` on NixOS hosts managed by `services.steampipe-cluster` because it can
-delete the module-managed bridge and the shared `ip cluster` nftables table.
+delete the module-managed bridge and independently attempts to delete the
+`ip cluster` nftables table if present.
 
 ### Custom nft path
 
@@ -963,25 +965,32 @@ cluster-ctl completions fish > ~/.config/fish/completions/cluster-ctl.fish
 
 Run independent clusters simultaneously on one shared bridge and slot pool with
 the `--cluster` flag (`--cluster` separates state directories and slot claims,
-not networking). Set up the shared network once (skip `net-up` on NixOS hosts
-managed by `services.steampipe-cluster`), and build each runner directory to
-cover all seven leaseable slots (`vm-1` through `vm-7`) so leased slot IDs match
-available runners:
+not networking). Run both commands against a project root with `steampipe.toml`
+configured for a seven-slot pool (`max_vms = 7`) and a shared `--lock-dir` (in
+host-config-only mode without project configuration, `--vm-count 3` caps the
+lease search to `vm-1` through `vm-3`, so the second cluster cannot lease
+`vm-5` through `vm-7`). Set up the shared network once (skip `net-up` on NixOS
+hosts managed by `services.steampipe-cluster`), build each runner directory to
+cover all seven leaseable slots (`vm-1` through `vm-7`), and wait for the first
+`up` to finish before starting the second (slot claims are written after VM
+startup, not during slot selection):
 
 ```bash
 # Set up the shared 7-slot bridge once (manual hosts only)
-sudo cluster-ctl --vm-count 7 net-up
+sudo cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 7 net-up
 
-# Start a "nightly" cluster using 4 slots
-cluster-ctl --vm-count 4 --cluster nightly up --runners-dir ./result
+# Start a "nightly" cluster using 4 slots (wait for it to finish before starting the second)
+cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 4 --cluster nightly up --runners-dir ./result
 
 # Start a "feature" cluster using the remaining 3 slots
-cluster-ctl --vm-count 3 --cluster feature up --runners-dir ./result-feature
+cluster-ctl --project-root /path/to/project --lock-dir /run/steampipe --vm-count 3 --cluster feature up --runners-dir ./result-feature
 ```
 
 Each cluster has its own state directory
 (`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and slot claims, while sharing
-`br-cluster`, the `tap-vm-*` pool, and the `ip cluster` nftables table.
+`br-cluster` and the `tap-vm-*` pool (plus the `ip cluster` nftables table when
+created manually with `net-up`; the NixOS module uses NetworkManager shared
+mode for NAT).
 
 Set the default cluster name in `steampipe.toml`:
 

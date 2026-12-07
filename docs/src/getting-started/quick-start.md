@@ -151,7 +151,8 @@ cluster-ctl --vm-count 7 down
 Only if you created the bridge manually with `net-up` **and** confirmed all VMs
 and other clusters using the network are stopped (skip this on NixOS hosts
 managed by `services.steampipe-cluster`, where `net-down` can delete the
-module-managed bridge and shared `ip cluster` nftables table), tear down the
+module-managed bridge and independently attempts to delete the `ip cluster`
+nftables table if present), tear down the
 network and delete only the TAP devices created by that manual setup (`down`
 releases the slot claims before `net-down`, so `net-down` leaves those TAPs
 behind):
