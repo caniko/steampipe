@@ -96,15 +96,32 @@ creates the key on the host; the second embeds the public key in the VM closure.
    cluster-ctl steam info
    ```
 
-8. If `runners.enable = true;`, start the cluster or warm Steam from any
-   directory (and if `loginRunners.enable = true;`, verify saved Steam logins
-   against the login runners that mount `loginStateDir`):
+8. Run Steam session checks while VM slots are idle (after `cluster-ctl steam login`
+   and before `cluster-ctl up`), from outside a project tree so the CLI uses
+   the NixOS module's SSH user and key. Both `steam check` and `steam warm`
+   stop existing target VMs before probing:
 
-   ```bash
-   cluster-ctl up
-   cluster-ctl steam warm
-   cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
-   ```
+   - If `loginRunners.enable = true;`, verify saved Steam logins against the
+     login runners that mount `loginStateDir`:
+
+     ```bash
+     cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
+     ```
+
+   - To pre-warm Steam updates while slots are idle, pass a runner directory
+     that mounts the saved `loginStateDir` share (stock runtime runners do not
+     mount it):
+
+     ```bash
+     cluster-ctl steam warm --runners-dir /etc/steampipe/login-runners
+     ```
+
+   - Once verification is done, if `runners.enable = true;`, start the runtime
+     cluster:
+
+     ```bash
+     cluster-ctl up
+     ```
 
 `nixos-rebuild switch` sets up:
 
@@ -141,10 +158,12 @@ cargo install --path /path/to/steampipe
 ```
 
 Unlike the NixOS module, the bare binary does not configure the host. Create
-`~/.config/steampipe/host.json`, set up networking with `sudo cluster-ctl net-up`,
-and pass runner directories explicitly where required: `up`, `steam check`, and
-`steam warm` use `runnersDir`/`--runners-dir <path>`; `steam login` uses
-`loginRunnersDir`/`--login-runners-dir <path>`; `steam info` needs neither.
+`~/.config/steampipe/host.json` (or a system-wide `/etc/steampipe/host.json`),
+set up networking with
+`sudo cluster-ctl --host-config "$HOME/.config/steampipe/host.json" net-up`
+(under default `sudo` settings, `cluster-ctl` otherwise looks in root's config
+rather than the operator's), and pass runner directories explicitly where
+required: `up`, `steam check`, and `steam warm` use `runnersDir`/`--runners-dir <path>`; `steam login` uses `loginRunnersDir`/`--login-runners-dir <path>`; `steam info` needs neither.
 
 ## Naming
 

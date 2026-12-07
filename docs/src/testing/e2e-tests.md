@@ -87,13 +87,13 @@ phase/round/turn fields) as work progresses:
 ```
 
 Each participating VM must write a current-run heartbeat (matching
-`STEAMPIPE_RUN_ID`) within 30 seconds of launch to satisfy launch readiness;
-legacy timestamp-only files do not satisfy that check. During the run,
-`cluster-ctl` watches these files on the host and VMs and kills a stalled test
-if the minimum timestamp across all players stops advancing for
-`--heartbeat-stall-secs` (default `30` seconds), or if semantic progress stays
-unchanged for `--timeout` even while timestamps keep advancing (up to the
-wall-clock cap set by `--hard-timeout`).
+`STEAMPIPE_RUN_ID`) within 30 seconds of when monitoring begins to satisfy
+launch readiness; legacy timestamp-only files do not satisfy that check. During
+the run, `cluster-ctl` tracks host and VM heartbeats separately and kills a
+stalled test if either stops advancing for `--heartbeat-stall-secs` (default
+`30` seconds), or if semantic progress stays unchanged for `--timeout` even
+while timestamps keep advancing (up to the wall-clock cap set by
+`--hard-timeout`).
 
 ## Deploying
 

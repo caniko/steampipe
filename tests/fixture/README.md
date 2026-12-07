@@ -31,16 +31,22 @@ Boot the higher-memory UI-full flavor instead:
 nix run ./tests/fixture#cluster-1v1-uifull-up
 ```
 
-Check status with the repo binary:
+Check status with the repo binary (the default flavor leases under cluster
+`fixture`; pass `--cluster fixture-uifull` when you booted
+`cluster-1v1-uifull-up`):
 
 ```sh
 cargo run --release -- --project-root tests/fixture --vm-count 1 status
+# For the uifull flavor:
+cargo run --release -- --project-root tests/fixture --cluster fixture-uifull --vm-count 1 status
 ```
 
-`up` prints the lease (for example, `Reserved: vm-4`). `status` shows the same
-slot and its IP. Both can vary between runs as other clusters hold leases.
+`up` prints the lease (for example, `Reserved: vm-4`). `status` (with the
+matching `--cluster`) shows the same slot and its IP. Both can vary between
+runs as other clusters hold leases.
 
-SSH directly:
+SSH directly (add `--cluster fixture-uifull` to the `status` command for the
+`uifull` flavor):
 
 ```sh
 VM_IP="$(cargo run --release -- --project-root tests/fixture --vm-count 1 status \
@@ -54,7 +60,11 @@ ssh -i tests/fixture/cluster_key \
 ## Teardown
 
 ```sh
+# Default flavor:
 cargo run --release -- --project-root tests/fixture --vm-count 1 down
+# Or for the uifull flavor:
+nix run ./tests/fixture#cluster-1v1-uifull-down
+
 sudo cargo run --release -- --project-root tests/fixture --vm-count 1 net-down
 ```
 

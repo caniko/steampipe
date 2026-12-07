@@ -72,7 +72,8 @@ to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, set
 `services.steampipe-cluster.loginRunners.enable = true` with
 `loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
 [NixOS module walkthrough](../configuration/host-config.md#nixos-module-walkthrough)).
-Then run these commands from any directory:
+Then run these commands from outside a project tree (so the CLI uses the NixOS
+module's SSH user and key rather than a project config):
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -108,7 +109,8 @@ when running `steam check`):
 cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml \
   steam login --login-runners-dir ./result-login
 
-# Manual VNC login (omit --credentials)
+# Manual VNC login (applies only when neither --credentials nor host JSON
+# credentialsPath supplies credentials for the target VM)
 cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```

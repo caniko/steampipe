@@ -6,9 +6,10 @@ peaks and host memory separately. MaxRSS alone has led to false regressions.
 ## The obvious metric is misleading
 
 `/usr/bin/time -v cargo build --workspace` reports `Maximum resident set
-size` for the **cargo orchestrator process** and its terminated children.
-The largest rustc invocation dominates this metric. It measures neither
-peak link memory nor system-wide memory commitment.
+size` (`ru_maxrss`) as the single largest peak RSS reached by `cargo` or any
+one waited-for child process, not the sum across concurrent children. The
+largest `rustc` invocation typically dominates this metric; it measures neither
+peak link memory nor parallel system-wide memory commitment.
 
 When the dev profile is tuned (mold linker, cranelift dev backend,
 `debug = "line-tables-only"`, `[profile.dev.package."*"] debug =
@@ -88,12 +89,14 @@ echo "system memory committed (kB): $committed" | tee -a "$SUMMARY_LOG"
    smaller than the second run's, masking config changes. Cold and warm runs
    have differed by 13× in fs-input blocks.
 
-2. **`cargo clean` between configs**. Clean explicitly even though profile
-   changes invalidate Cargo's incremental cache.
+2. **`cargo clean` before each measured build**. Clean explicitly before every
+   measured run—both between configs and between back-to-back runs of the same
+   config—so each measurement builds from a clean target directory rather than
+   running an incremental no-op.
 
-3. **Two back-to-back runs per config**. Single-run `MemAvailable` deltas are
-   noisy. Compare the second reading from each config for stable
-   per-rustc-peak deltas.
+3. **Two back-to-back clean runs per config**. Single-run `MemAvailable` deltas
+   are noisy. Run `cargo clean` before each measured build and compare the
+   second reading from each config for stable per-rustc-peak deltas.
 
 4. **Compare relative, not absolute**. Idle MemAvailable on the reference host
    varies 30-50 GiB with other host services' activity. Compare "system

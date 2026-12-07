@@ -8,8 +8,7 @@
 
 A NixOS microVM cluster orchestrator for automated multiplayer game testing.
 
-Originally built as an internal tool for
-[chessbender](https://store.steampowered.com/app/3171330/Regicide/), an online
+Originally built as an internal tool for an online
 multiplayer chess game built with Rust and Steamworks, `cluster-ctl` manages
 lightweight NixOS VMs on one host, handles Steam authentication on each VM,
 deploys game binaries, and coordinates end-to-end tests with heartbeat
@@ -192,7 +191,8 @@ to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, enable
 `services.steampipe-cluster.loginRunners.enable = true` with
 `loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
 [NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough)).
-Then from any directory:
+Then run these commands from outside a project tree (so the CLI uses the NixOS
+module's SSH user and key rather than a project config):
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -219,7 +219,8 @@ credential-backed GUI login and manual VNC login:
 cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml \
   steam login --login-runners-dir ./result-login
 
-# Manual VNC login (omit --credentials)
+# Manual VNC login (applies only when neither --credentials nor host JSON
+# credentialsPath supplies credentials for the target VM)
 cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```
@@ -452,7 +453,8 @@ to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, enable
 `services.steampipe-cluster.loginRunners.enable = true` with
 `loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
 [NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough)).
-Then from any directory:
+Then run these commands from outside a project tree (so the CLI uses the NixOS
+module's SSH user and key rather than a project config):
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -714,19 +716,19 @@ Your game should write periodic `game_progress_*.json` files under
 `timestamp_ms` and advancing semantic progress (`progress_seq` or monitored
 phase/round/turn fields) as work progresses:
 
+Example `game_progress_player1.json`:
+
 ```json
-// game_progress_player1.json
 { "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000, "progress_seq": 1 }
 ```
 
 Each participating VM must write a current-run heartbeat (matching
-`STEAMPIPE_RUN_ID`) within 30 seconds of launch to satisfy launch readiness;
-timestamp-only legacy files do not satisfy that check. During the run,
-`cluster-ctl` watches these files on the host and VMs and kills a stalled test
-if the minimum timestamp across all players stops advancing for
-`--heartbeat-stall-secs` (default 30 seconds), or if semantic progress stays
-unchanged for `--timeout` even while timestamps keep advancing (up to the
-wall-clock cap set by `--hard-timeout`).
+`STEAMPIPE_RUN_ID`) within 30 seconds of when monitoring begins to satisfy
+launch readiness; timestamp-only legacy files do not satisfy that check. During
+the run, `cluster-ctl` tracks host and VM heartbeats separately and kills a
+stalled test if either stops advancing for `--heartbeat-stall-secs` (default 30
+seconds), or if semantic progress stays unchanged for `--timeout` even while
+timestamps keep advancing (up to the wall-clock cap set by `--hard-timeout`).
 
 ### Test history
 
