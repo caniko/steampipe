@@ -4,6 +4,10 @@
 
 ## Basic usage
 
+For `--network steam` with default Steam-network arguments, the **host
+operator** must be logged into Steam as well (VM sessions alone do not satisfy
+the host SteamID lookup).
+
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
 cluster-ctl --vm-count 7 test --players 8 --network lan
@@ -62,7 +66,8 @@ target/cluster/<run-id>/
 | `--vm-args` | - | Args for game on VMs |
 | `--host-args` | - | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
-| `--timeout` | `300` | Per-run timeout in seconds |
+| `--timeout` | `300` | No-progress timeout per run in seconds |
+| `--hard-timeout` | (unset / config) | Emergency wall-clock cap per run in seconds |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
 | `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
 | `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
@@ -74,10 +79,11 @@ target/cluster/<run-id>/
 
 Your game should write periodic `game_progress_*.json` files under
 `STEAMPIPE_HEARTBEAT_DIR`, copying `run_id` from `STEAMPIPE_RUN_ID` alongside
-`timestamp_ms`:
+`timestamp_ms` and advancing semantic progress (`progress_seq` or monitored
+phase/round/turn fields) as work progresses:
 
 ```json
-{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000 }
+{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000, "progress_seq": 1 }
 ```
 
 Each participating VM must write a current-run heartbeat (matching
@@ -85,8 +91,9 @@ Each participating VM must write a current-run heartbeat (matching
 legacy timestamp-only files do not satisfy that check. During the run,
 `cluster-ctl` watches these files on the host and VMs and kills a stalled test
 if the minimum timestamp across all players stops advancing for
-`--heartbeat-stall-secs` (default `30` seconds), catching deadlocks and hangs
-that would not trigger a timeout.
+`--heartbeat-stall-secs` (default `30` seconds), or if semantic progress stays
+unchanged for `--timeout` even while timestamps keep advancing (up to the
+wall-clock cap set by `--hard-timeout`).
 
 ## Deploying
 

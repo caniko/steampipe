@@ -56,15 +56,14 @@ sudo cluster-ctl --vm-count 7 net-up
 
 This creates a bridge, TAP devices for each VM, and nftables NAT rules.
 
-## 3. Start VMs
+## 3. Log into Steam (on idle slots)
 
-```bash
-cluster-ctl --vm-count 7 up --runners-dir ./result
-```
-
-`cluster-ctl` boots each VM and waits for SSH.
-
-## 4. Log into Steam
+Run Steam login while VM slots are idle (before starting runtime VMs), because
+credential-backed login reuses any SSH-reachable target without checking that
+it is a login runner or mounts the writable Steam share. Any runtime runner
+that uses the persisted Steam session must mount the same writable
+`loginStateDir` share (the default NixOS runtime runners in `nix/module.nix` do
+not mount it).
 
 ### Recommended: NixOS host
 
@@ -87,14 +86,17 @@ directory, and login-runner directory, so you don't need flags. With
 credentials configured, login boots or reuses the login VM, drives the Steam
 GUI under sway, and lets Steam write GUI-valid session artifacts into the
 mounted `loginStateDir` share; a VM without configured credentials falls back
-to manual VNC login.
+to manual VNC login (finish any manual VNC sessions before continuing).
+Optionally run `cluster-ctl --vm-count 7 steam check --runners-dir ./result`
+to verify sessions before starting the runtime cluster (`steam check` stops
+active VMs and shuts down its own probes).
 
 ### Fallback: project flake (non-NixOS hosts)
 
 Without the NixOS module, configure `loginStateDir` in your discovered host
-JSON, ensure your login runners mount that same directory, and pass
-`--login-runners-dir` for both credential-backed GUI login and manual VNC
-login:
+JSON, ensure your login runners (and any runtime runners using that session)
+mount that same directory, and pass `--login-runners-dir` for both
+credential-backed GUI login and manual VNC login:
 
 ```bash
 # Credential-backed GUI login
@@ -105,6 +107,14 @@ cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml \
 cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```
+
+## 4. Start VMs
+
+```bash
+cluster-ctl --vm-count 7 up --runners-dir ./result
+```
+
+`cluster-ctl` boots each VM and waits for SSH.
 
 ## 5. Deploy and test
 

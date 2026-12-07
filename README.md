@@ -175,15 +175,14 @@ This creates:
 - TAP devices `tap-vm-1` through `tap-vm-7`
 - nftables NAT rules so VMs can reach the internet
 
-### 3. Start VMs
+### 3. Log into Steam on each VM (on idle slots)
 
-```bash
-cluster-ctl --vm-count 7 up --runners-dir ./result
-```
-
-`cluster-ctl` boots each VM and waits for SSH.
-
-### 4. Log into Steam on each VM
+Run Steam login while VM slots are idle (before starting runtime VMs), because
+credential-backed login reuses any SSH-reachable target without checking that
+it is a login runner or mounts the writable Steam share. Any runtime runner
+that uses the persisted Steam session must mount the same writable
+`loginStateDir` share (the default NixOS runtime runners in `nix/module.nix` do
+not mount it).
 
 #### Recommended: NixOS host
 
@@ -205,14 +204,15 @@ The host config supplies the VM count, SSH key, credentials path, login state
 directory, and login-runner directory, so no flags are needed. If you
 configure credentials, login boots or reuses the login VM, drives the Steam GUI
 under sway, and lets Steam save GUI-valid session artifacts in the mounted
-`loginStateDir` share; a VM without configured credentials uses manual VNC.
+`loginStateDir` share; a VM without configured credentials uses manual VNC
+(finish any manual VNC sessions before continuing).
 
 #### Fallback: project flake (non-NixOS hosts)
 
 Without the NixOS module, configure `loginStateDir` in your discovered host
-JSON, ensure the login runners mount that same directory, and pass
-`--login-runners-dir` for both credential-backed GUI login and manual VNC
-login:
+JSON, ensure your login runners (and any runtime runners using that session)
+mount that same directory, and pass `--login-runners-dir` for both
+credential-backed GUI login and manual VNC login:
 
 ```bash
 # Credential-backed GUI login
@@ -237,17 +237,27 @@ steam_user = "testaccount2"
 steam_pass = "password2"
 ```
 
-`cluster-ctl` automatically decrypts age-encrypted credentials files (`.age`
-extension) with `rage`/`age` via ssh-agent.
+`cluster-ctl` decrypts age-encrypted credentials files (`.age` extension) by
+trying `rage -d` and falling back to `age -d` (without passing `-i`, so
+agent-only SSH decryption is not guaranteed).
 
-### 5. Verify Steam sessions
+### 4. Optionally verify Steam sessions
 
 ```bash
 cluster-ctl --vm-count 7 steam check --runners-dir ./result
 ```
 
-Boots each VM and checks that `loginusers.vdf` contains a 17-digit SteamID and
-Steam reaches the logged-on state in its connection logs.
+Boots each VM to check that `loginusers.vdf` contains a 17-digit SteamID and
+Steam reaches the logged-on state in its connection logs, stopping any active
+VMs and shutting down its own probes afterward.
+
+### 5. Start VMs
+
+```bash
+cluster-ctl --vm-count 7 up --runners-dir ./result
+```
+
+`cluster-ctl` boots each VM and waits for SSH.
 
 ### 6. Deploy and test
 
@@ -492,8 +502,12 @@ cluster-ctl --vm-count 7 steam login \
 ```
 
 When a VM has no configured credentials, `steam login` boots a 4GB login VM,
-starts `sway` and `wayvnc`, and leaves the VM running so you can complete Steam
-login over VNC.
+starts `sway` and `wayvnc`, and waits on stdin until you press Enter. Complete
+Steam login over VNC, press Enter in the CLI so `cluster-ctl` shuts down the
+login VM cleanly, then verify with `cluster-ctl steam accounts`. If stdin hits
+EOF or is nonblocking, the command returns with the VM left running (clean it
+up with `cluster-ctl down`). Manual VNC bypasses the Guard prompt provider, so
+its stdin wait is not disabled by `--non-interactive`.
 
 ### Checking Steam health
 
@@ -592,6 +606,10 @@ cluster-ctl --vm-count 7 steam start
 
 ### Basic usage
 
+For `--network steam` with default Steam-network arguments, the **host
+operator** must be logged into Steam as well (VM sessions alone do not satisfy
+the host SteamID lookup).
+
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
 cluster-ctl --vm-count 7 test --players 8 --network lan
@@ -656,7 +674,8 @@ characters replaced by `-`.
 | `--vm-args` | — | Args for game on VMs |
 | `--host-args` | — | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
-| `--timeout` | `300` | Per-run timeout in seconds |
+| `--timeout` | `300` | No-progress timeout per run in seconds |
+| `--hard-timeout` | (unset / config) | Emergency wall-clock cap per run in seconds |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
 | `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
 | `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
@@ -688,11 +707,12 @@ to labels:
 
 Your game should write periodic `game_progress_*.json` files under
 `STEAMPIPE_HEARTBEAT_DIR`, copying `run_id` from `STEAMPIPE_RUN_ID` alongside
-`timestamp_ms`:
+`timestamp_ms` and advancing semantic progress (`progress_seq` or monitored
+phase/round/turn fields) as work progresses:
 
 ```json
 // game_progress_player1.json
-{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000 }
+{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000, "progress_seq": 1 }
 ```
 
 Each participating VM must write a current-run heartbeat (matching
@@ -700,8 +720,9 @@ Each participating VM must write a current-run heartbeat (matching
 timestamp-only legacy files do not satisfy that check. During the run,
 `cluster-ctl` watches these files on the host and VMs and kills a stalled test
 if the minimum timestamp across all players stops advancing for
-`--heartbeat-stall-secs` (default 30 seconds), catching deadlocks and hangs
-that wouldn't trigger a timeout.
+`--heartbeat-stall-secs` (default 30 seconds), or if semantic progress stays
+unchanged for `--timeout` even while timestamps keep advancing (up to the
+wall-clock cap set by `--hard-timeout`).
 
 ### Test history
 
@@ -1079,8 +1100,9 @@ Setup:
 
 ## CI
 
-GitHub Actions workflows in `.github/workflows/` run on pull requests and
-pushes to `trunk` or `simit/update/**` (with per-workflow path filtering),
-covering `cargo build`, `cargo test`, `cargo clippy`, `cargo fmt --check`,
-Pages, and crate publication checks. End-to-end tests that require microVMs
-run locally, not in CI.
+CI and native prebuild workflows in `.github/workflows/` run on pull requests
+and pushes to `trunk` or `simit/update/**` (with per-workflow path filtering),
+covering `cargo build`, `cargo test`, `cargo clippy`, and the workflow's
+formatter check. Separately, Pages builds run on pushes to `trunk` or manual
+dispatch, and crate publication workflows trigger on version-tag pushes.
+End-to-end tests that require microVMs run locally, not in CI.

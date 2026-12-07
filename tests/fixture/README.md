@@ -2,8 +2,10 @@
 
 This minimal in-tree fixture uses `steampipe.lib.mkTestCluster` to boot a
 known-good graphics-enabled microVM for `cluster-ctl` smoke tests. It reserves
-one free VM from the fixture pool (`vm-1` through `vm-8`); use `uifull` for
-crosvm-based UI parity checks.
+one free VM from the usable fixture runner pool (`vm-1` through `vm-7`; note
+that `tests/fixture/steampipe.toml` declares eight slots while `mkTestCluster`
+builds wrappers only for `vm-1` through `vm-7`, so leasing `vm-8` fails with
+`Runner not found`); use `uifull` for crosvm-based UI parity checks.
 
 The fixture needs no downstream game checkout, Steam credentials, or
 deployment payloads. It has no game build or deploy target and no Steam login
@@ -150,9 +152,9 @@ and their metadata in `tests/fixture/golden/MANIFEST.toml`. Do not edit these
 images in place.
 
 Canonical regeneration requires a clean checkout with a committed `flake.lock`,
-passwordless `sudo` (if bridge setup is needed), and `vm-1` (`10.0.100.1`)
-available because the Rust regenerator currently targets `10.0.100.1` directly
-rather than a dynamically leased slot.
+passwordless `sudo`, and `vm-1` (`10.0.100.1`) available because the Rust
+regenerator currently targets `10.0.100.1` directly rather than a dynamically
+leased slot.
 
 Regenerate candidates only (prefer the wrapper, or pass `--project-root .` from
 the repository root):

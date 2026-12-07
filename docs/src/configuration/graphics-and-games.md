@@ -10,7 +10,7 @@ ones use software rendering by design, and where game rendering remains limited.
 | `services.steampipe-cluster.loginRunners` | Steam login wizard (CEF/GTK) | No, uses llvmpipe | QEMU without virtio-gpu |
 | `services.steampipe-cluster.runners` | `cluster-ctl steam warm` (`DisplayMode::Headless`) | No, no compositor | cloud-hypervisor |
 | `mkTestCluster` headless flavours | Project test binary, server, simulation, or headless game | No | cloud-hypervisor |
-| `mkTestCluster` graphical flavours | Project test binary with rendered output, UI, visual fixtures, or games | Optional (software default; opt-in GPU) | QEMU (with `crosvm` as a deprecated opt-in escape hatch) |
+| `mkTestCluster` graphical flavours (`graphics = true`, default) | Project test binary with rendered output, UI, visual fixtures, or games | Optional (QEMU virtio-gpu default; `crosvm` deprecated alternate) | QEMU (with `crosvm` as a deprecated alternate graphics path) |
 
 ## Host-module classes: software rendering
 
@@ -39,10 +39,10 @@ for a one-time login wizard and keeps the path predictable.
 
 ## Project-flake graphical flavours: crosvm (deprecated)
 
-`mkTestCluster` defaults graphical flavours (`graphics = true`) to QEMU with
-software-rendered UI. Project flakes that still need GPU-rendered workloads
-inside the VM — such as card-game UI tests, visual fixtures, or render
-harnesses — currently opt into the deprecated escape hatch by pinning:
+`mkTestCluster` defaults `graphics` to `true` and selects QEMU with virtio-gpu
+(`microvm.graphics.enable = true`). Project flakes that still need the crosvm
+graphics path — such as card-game UI tests, visual fixtures, or render
+harnesses — currently opt into the deprecated alternate by pinning:
 
 ```toml
 [cluster]
@@ -108,9 +108,12 @@ Three options exist today, none ideal:
    card-game-class workloads; heavy 3D may fail intermittently.
 2. Use manual GPU passthrough outside steampipe's runner model. This gives one
    VM direct device access at the cost of the multi-VM cluster pattern.
-3. Use software rendering by setting `graphics = false` in `steampipe.toml`.
-   The game falls back to llvmpipe, which drops frame rate sharply (usually
-   unsuitable for interactive 3D, but workable for headless game-logic tests).
+3. Disable the virtual graphics device by setting `graphics = false` in
+   `steampipe.toml`. Note that `graphics = false` does not automatically enable
+   the software-rendering guest profile (which defaults to `false`);
+   software-rendered UI requires separate guest setup, and frame rates are
+   usually unsuitable for interactive 3D though workable for headless
+   game-logic tests.
 
 ## See also
 

@@ -16,8 +16,9 @@ steam_user = "testaccount2"
 steam_pass = "password2"
 ```
 
-For age-encrypted files (`.age`), `cluster-ctl` decrypts automatically with
-`rage`/`age` via ssh-agent.
+For age-encrypted files (`.age`), `cluster-ctl` decrypts by trying `rage -d`
+and falling back to `age -d` (it does not pass `-i`, so agent-only SSH
+decryption is not guaranteed).
 
 ## Credential-backed GUI login
 
@@ -123,15 +124,19 @@ cluster-ctl --vm-count 7 steam login --login-runners-dir ./result-login
 ```
 
 The fallback boots the 4 GiB login VM, mounts `loginStateDir/vm-N` at
-`/home/${vm_user}/.local/share/Steam`, starts `sway` and `wayvnc`, and leaves
-the VM running for manual Steam GUI login over VNC.
-Run `vncviewer 10.0.100.N:5900`, complete login and Steam Guard in the window,
-then verify with `cluster-ctl steam accounts`.
+`/home/${vm_user}/.local/share/Steam`, starts `sway` and `wayvnc`, and waits on
+stdin until you press Enter. Run `vncviewer 10.0.100.N:5900`, complete login
+and Steam Guard in the window, press Enter in the CLI so `cluster-ctl` shuts
+down the login VM cleanly, then verify with `cluster-ctl steam accounts`. If
+stdin reaches EOF or is nonblocking, `cluster-ctl` returns with the VM left
+running (tear it down later with `cluster-ctl down`). Manual VNC bypasses the
+Guard prompt provider, so its stdin wait is not disabled by `--non-interactive`.
 
 ## Steam Guard dialog helper
 
-When Steam requests a Guard code and neither `--code` nor
-`STEAMPIPE_GUARD_CODE` supplies one, `cluster-ctl` chooses a prompt provider:
+When Steam requests a Guard code during credential-backed login and neither
+`--code` nor `STEAMPIPE_GUARD_CODE` supplies one, `cluster-ctl` chooses a
+prompt provider:
 
 - On an interactive host with a display (and without `--no-gui`), it launches
   `cluster-guard-prompt`, a small iced GUI that prints the entered code to
@@ -140,11 +145,13 @@ When Steam requests a Guard code and neither `--code` nor
   prompts on stdin.
 - Under `--non-interactive`, under MCP-launched commands (which force
   non-interactive selection), or without a usable GUI or stdin TTY, the
-  provider fails fast without launching the GUI or waiting for stdin: when
-  Steam requests a Guard code, the login CLI prints `STEAM_GUARD_CODE_NEEDED:`
-  and exits `3` (`GuardCodeNeeded`). (The MCP server itself does not exit `3`.
-  Cached `OK` sessions skip login, unchallenged logins can succeed without
-  needing a code, and earlier runner failures return their own error.)
+  Guard prompt provider fails fast without launching the GUI or waiting for
+  stdin (this no-stdin guarantee applies to credential-backed Guard prompts,
+  not manual VNC fallback): when Steam requests a Guard code, the login CLI
+  prints `STEAM_GUARD_CODE_NEEDED:` and exits `3` (`GuardCodeNeeded`). (The MCP
+  server itself does not exit `3`. Cached `OK` sessions skip login,
+  unchallenged logins can succeed without needing a code, and earlier runner
+  failures return their own error.)
 
 Packaging `cluster-guard-prompt` as a separate binary keeps iced, winit,
 Wayland, X11, and renderer libraries out of the Rust `cluster-ctl` binary's
