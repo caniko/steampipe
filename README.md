@@ -249,7 +249,10 @@ cluster-ctl --vm-count 7 steam check --runners-dir ./result
 
 Boots each VM to check that `loginusers.vdf` contains a 17-digit SteamID and
 Steam reaches the logged-on state in its connection logs, stopping any active
-VMs and shutting down its own probes afterward.
+VMs and shutting down its own probes afterward. The runner passed via
+`--runners-dir` must itself mount the saved `loginStateDir` share (stock NixOS
+runtime runners do not mount it and `mkTestCluster` disables `nixosIntegration`
+by default, so a runner without that mount reports a valid login as missing).
 
 ### 5. Start VMs
 
@@ -503,8 +506,9 @@ cluster-ctl --vm-count 7 steam login \
 
 When a VM has no configured credentials, `steam login` boots a 4GB login VM,
 starts `sway` and `wayvnc`, and waits on stdin until you press Enter. Complete
-Steam login over VNC, press Enter in the CLI so `cluster-ctl` shuts down the
-login VM cleanly, then verify with `cluster-ctl steam accounts`. If stdin hits
+Steam login over VNC, press Enter in the CLI so `cluster-ctl` stops the login
+VM (attempting a graceful Steam exit, then stopping the hypervisor), then
+verify with `cluster-ctl steam accounts`. If stdin hits
 EOF or is nonblocking, the command returns with the VM left running (clean it
 up with `cluster-ctl down`). Manual VNC bypasses the Guard prompt provider, so
 its stdin wait is not disabled by `--non-interactive`.
@@ -606,9 +610,9 @@ cluster-ctl --vm-count 7 steam start
 
 ### Basic usage
 
-For `--network steam` with default Steam-network arguments, the **host
-operator** must be logged into Steam as well (VM sessions alone do not satisfy
-the host SteamID lookup).
+For all `--network steam` runs (even with custom `--vm-args` or `--host-args`),
+the **host operator** must be logged into Steam as well (VM sessions alone do
+not satisfy the host SteamID lookup).
 
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
@@ -675,7 +679,7 @@ characters replaced by `-`.
 | `--host-args` | — | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
 | `--timeout` | `300` | No-progress timeout per run in seconds |
-| `--hard-timeout` | (unset / config) | Emergency wall-clock cap per run in seconds |
+| `--hard-timeout` | `max(1800, 5 × timeout)` | Emergency wall-clock cap per run in seconds (starts when game-process monitoring begins) |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
 | `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
 | `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
@@ -1101,8 +1105,9 @@ Setup:
 ## CI
 
 CI and native prebuild workflows in `.github/workflows/` run on pull requests
-and pushes to `trunk` or `simit/update/**` (with per-workflow path filtering),
-covering `cargo build`, `cargo test`, `cargo clippy`, and the workflow's
-formatter check. Separately, Pages builds run on pushes to `trunk` or manual
-dispatch, and crate publication workflows trigger on version-tag pushes.
+and pushes to `trunk` or `simit/update/**` (with per-workflow path filtering;
+native prebuild also supports manual dispatch), covering `cargo build`,
+`cargo test`, `cargo clippy`, and the workflow's formatter check. Separately,
+Pages builds run on pushes to `trunk` or manual dispatch, and version-tag
+pushes trigger crate build workflows which then trigger the trusted publisher.
 End-to-end tests that require microVMs run locally, not in CI.

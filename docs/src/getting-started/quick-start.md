@@ -89,7 +89,10 @@ mounted `loginStateDir` share; a VM without configured credentials falls back
 to manual VNC login (finish any manual VNC sessions before continuing).
 Optionally run `cluster-ctl --vm-count 7 steam check --runners-dir ./result`
 to verify sessions before starting the runtime cluster (`steam check` stops
-active VMs and shuts down its own probes).
+active VMs and shuts down its own probes, and the runner passed via
+`--runners-dir` must itself mount the saved `loginStateDir` share—stock NixOS
+runtime runners do not mount it and `mkTestCluster` disables `nixosIntegration`
+by default, so a runner without that mount reports a valid login as missing).
 
 ### Fallback: project flake (non-NixOS hosts)
 

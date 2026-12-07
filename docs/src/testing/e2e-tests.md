@@ -4,9 +4,9 @@
 
 ## Basic usage
 
-For `--network steam` with default Steam-network arguments, the **host
-operator** must be logged into Steam as well (VM sessions alone do not satisfy
-the host SteamID lookup).
+For all `--network steam` runs (even with custom `--vm-args` or `--host-args`),
+the **host operator** must be logged into Steam as well (VM sessions alone do
+not satisfy the host SteamID lookup).
 
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
@@ -67,7 +67,7 @@ target/cluster/<run-id>/
 | `--host-args` | - | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
 | `--timeout` | `300` | No-progress timeout per run in seconds |
-| `--hard-timeout` | (unset / config) | Emergency wall-clock cap per run in seconds |
+| `--hard-timeout` | `max(1800, 5 × timeout)` | Emergency wall-clock cap per run in seconds (starts when game-process monitoring begins) |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
 | `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
 | `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
