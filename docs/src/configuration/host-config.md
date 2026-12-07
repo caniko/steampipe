@@ -50,7 +50,9 @@ Field reference:
 - `runnersDir` (`path string | null`): optional host directory of regular
   per-VM `microvm-run` wrappers. With it,
   `cluster-ctl steam check` and `cluster-ctl steam warm` do not require
-  `--runners-dir` outside a project root.
+  `--runners-dir` outside a project root. Because these runtime runners do not
+  mount `loginStateDir`, `steam check`/`steam warm` against them report saved
+  logins as missing; pass `--runners-dir /etc/steampipe/login-runners` instead.
 - `loginRunnersDir` (`path string | null`): optional host directory of per-VM
   `microvm-run` wrappers used by `cluster-ctl steam login` (both
   credential-backed GUI login and manual VNC login) outside a project root.
@@ -153,7 +155,7 @@ each enabled runner block:
       vm-2 = { steamUser = "bob"; steamPass = config.age.secrets.bob-pw.path; };
     };
 
-    # Runtime runners support steam check/warm/up outside a project root.
+    # Runtime runners support up outside a project root (they do not mount loginStateDir).
     runners = {
       enable = true;
       sshAuthorizedKey = "ssh-ed25519 AAAA... steampipe-loginrunners@host";
@@ -175,6 +177,9 @@ per configured VM. It writes
 `sshKey = "/var/lib/steampipe/ssh/cluster_key"` in
 `/etc/steampipe/module.json`, so `cluster-ctl steam check`,
 `cluster-ctl steam warm`, and `cluster-ctl up` work outside a project root.
+Because these runtime runners do not mount `loginStateDir`,
+`steam check`/`steam warm` against them report saved logins as missing; pass
+`--runners-dir /etc/steampipe/login-runners` instead.
 The option defaults to off: seven runtime VM runners add roughly 7 GiB of
 VM closure paths to the host system closure.
 

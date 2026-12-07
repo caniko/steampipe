@@ -179,7 +179,7 @@ not the GPU or renderer.
 ## Checking Steam health
 
 ```bash
-cluster-ctl --vm-count 7 steam check --runners-dir ./result
+cluster-ctl --vm-count 7 steam check --runners-dir ./result-login
 ```
 
 The check stops each target VM before booting its probe one at a time, checks
