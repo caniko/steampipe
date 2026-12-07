@@ -1,7 +1,7 @@
 # Visual Testing
 
-`steampipe.toml` can define structured golden-image checks in a top-level
-`[visual]` block. Paths are relative to the project root unless absolute.
+Define structured golden-image checks in the top-level `[visual]` block of
+`steampipe.toml`. Paths are relative to the project root unless absolute.
 
 ```toml
 [visual]
@@ -22,50 +22,52 @@ roi         = { x = 64, y = 64, w = 1152, h = 600 }
 wait_for    = { window_visible = true, min_age_ms = 500 }
 ```
 
-Goldens live at `{golden_dir}/{scene}.png`. Diff artifacts live at
+Goldens live at `{golden_dir}/{scene}.png`; diff artifacts at
 `{diff_dir}/{run_label}/{scene}.{actual,diff,golden}.png`.
 
 ## Compositor / backend requirements
 
-Visual testing only runs against **sway**. Both supported backends depend on
-wlroots:
+Visual testing requires **sway**. Both backends depend on wlroots:
 
-- **`grim`** drives the in-VM Wayland socket — works with `--display sway`
-  only. Combining it with a `*-gpu` display is rejected (`grim` cannot reach
-  the virtio-gpu DRM render path).
+- **`grim`** uses the VM's Wayland socket and works only with `--display sway`.
+  The startup validator rejects `grim` with any `*-gpu` display because `grim`
+  cannot reach the virtio-gpu DRM render path.
 - **`vnc`** drives `wayvnc`, which attaches to wlroots — works with
-  `--display sway` *or* `--display sway-gpu`.
+  `--display sway` *or* `--display sway-gpu`. The startup validator rejects
+  `vnc` outside `sway` / `sway-gpu`.
 
-`--display weston` / `weston-gpu` are experimental and not supported by the
-visual harness: there is no Weston readiness probe and `wayvnc` will not
-attach. `cluster-ctl` rejects these combinations at startup. See the matrix
-in [steampipe.toml](./steampipe-toml.md#supported-display--screenshot-backend-matrix).
+`--display weston` and `--display weston-gpu` are experimental and unsupported
+by the visual harness (there is no Weston readiness probe and `wayvnc` will not
+attach). The startup validator rejects `weston` + `vnc`, `weston-gpu` + `vnc`,
+and `weston-gpu` + `grim`; non-GPU `weston` + `grim` is unsupported by the
+visual harness even though the startup display/backend validator does not
+reject that pair. See the matrix in
+[steampipe.toml](./steampipe-toml.md#supported-display--screenshot-backend-matrix).
 
 ### Why sway, and not hyprland
 
-The VM compositor is sway, with weston as a fallback. Hyprland is intentionally
-not supported.
+VMs use sway, with weston as a fallback. The project deliberately excludes Hyprland.
 
 - wayvnc is documented as a VNC server for wlroots-based compositors. Hyprland
   forked from wlroots to its own Aquamarine renderer (~0.40+) and is
-  partial-compat with wayvnc; cursor sync, multi-output bookkeeping, and resize
-  behaviour all diverge.
+  only partly compatible with wayvnc: cursor sync, multi-output bookkeeping,
+  and resize behaviour differ.
 - The Rust harness consumes sway's IPC (`swaymsg -t get_tree`,
   `swaymsg -t get_outputs`) directly in ~70 call sites, including
   `SwayOutput`/`SwayNode` parsers in `src/game/compositor.rs`. Hyprland's IPC
   (`hyprctl`) emits a different JSON shape; switching would mean re-recording
   every golden fixture and rewriting the typed parsers.
-- Hyprland's resident memory footprint is notably larger than sway's, fighting
-  the per-VM memory budget the cluster targets.
+- Hyprland uses noticeably more resident memory than sway, straining the
+  cluster's per-VM memory budget.
 
-Fixture golden regeneration (`scripts/regenerate.sh` →
-`cluster-ctl fixture golden regenerate`) brings up the **default** fixture
-flavor, which is crosvm + sway; regenerating against any other flavor is
-out of scope.
+Fixture golden regeneration (`tests/fixture/golden/regenerate.sh` →
+`cluster-ctl fixture golden regenerate`) boots the **default** fixture flavor
+(`cluster-1v1-up`, QEMU + sway; `uifull` uses crosvm explicitly). Other flavors
+are out of scope for regeneration.
 
-Scene names are filesystem-safe identifiers. They may contain ASCII letters,
-digits, `.`, `_`, and `-`; `/`, `..`, NUL, whitespace, and shell metacharacters
-are rejected at parse time.
+Scene names must be 1–128 ASCII bytes from `[A-Za-z0-9._-]`; `.` alone and any
+`..` substring are rejected at parse time, along with `/`, NUL, whitespace, and
+shell metacharacters.
 
 ## Validator Precedence
 
@@ -110,26 +112,36 @@ validator_kind = "none"
 
 ## CLI Contract
 
-Phase D wires the CLI surface. Phase E implements capture and comparison.
-
 ```sh
 cluster-ctl visual list
-cluster-ctl visual record vm-1 main-menu
-cluster-ctl visual bless main-menu --from run-7
-cluster-ctl visual diff main-menu --from run-7
+cluster-ctl --vm-count 7 visual record vm-1 main-menu
+cluster-ctl --vm-count 7 visual bless main-menu --from run-7
+cluster-ctl --vm-count 7 visual diff main-menu --from run-7
 ```
 
-`visual list` reads configured scenes and prints `Name | Window | Backend |
-Tolerance`. `record`, `bless`, and `diff` currently return a Phase E stub
-message.
+(`visual record`, `bless`, and `diff` require `--vm-count` unless a discovered
+host config supplies the pool size; `visual list` does not.)
+
+- `visual list` prints configured scenes as `Name | Window | Backend |
+  Tolerance | Golden`.
+- `record` captures the current frame from the selected VM (the first VM by
+  default) and saves it as the scene's golden image. Use `--force` to overwrite
+  an existing golden.
+- `bless` promotes a saved frame from the run specified by `--from` to the
+  scene's golden image. It prompts for confirmation unless you pass `--yes`,
+  which is required when stdin is not interactive.
+- `diff` compares the saved frame from the run specified by `--from` against
+  the current golden, writes the result artifacts, and exits with an error if
+  the comparison fails.
 
 ## Migrating From `visual_validator`
 
-Existing profiles with only `visual_validator = "..."` keep using the shell
-validator path. To migrate, add `[visual]`, create one `[[visual.scene]]` per
-assertion target, and set `validator_kind = "golden"` explicitly if you want the
-profile to document that it has moved off the shell validator.
+Profiles with only `visual_validator = "..."` still use the shell validator.
+To migrate, add `[visual]` and one `[[visual.scene]]` per assertion target.
+Optionally, set `validator_kind = "golden"` to make the migration explicit.
 
-Keep the old shell string only while comparing old and new behavior. Once a
-profile uses `[visual]`, the structured golden validator takes precedence over
-`visual_validator`; remove the legacy string to silence the deprecation warning.
+Keep the shell string only while comparing old and new behavior. When
+`validator_kind` is unset and `[visual]` is present, the structured golden
+validator takes precedence over `visual_validator` (an explicit `shell` or
+`none` still wins). Remove the legacy shell string to silence the deprecation
+warning.

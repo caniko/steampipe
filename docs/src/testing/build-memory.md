@@ -1,44 +1,37 @@
 # Measuring build memory
 
-This page documents how to measure peak memory use of a steampipe
-`cargo build`. It exists because the obvious metric is misleading,
-and getting the measurement wrong has produced false regressions.
+To measure peak memory use during a steampipe `cargo build`, track rustc
+peaks and host memory separately. MaxRSS alone has led to false regressions.
 
 ## The obvious metric is misleading
 
-`/usr/bin/time -v cargo build --workspace`'s `Maximum resident set
-size` measures the **cargo orchestrator process** plus its terminated
-children, which is dominated by whichever rustc invocation ran
-biggest. It is **not** the peak link memory and not the system-wide
-memory commitment.
+`/usr/bin/time -v cargo build --workspace` reports `Maximum resident set
+size` (`ru_maxrss`) as the single largest peak RSS reached by `cargo` or any
+one waited-for child process, not the sum across concurrent children. The
+largest `rustc` invocation typically dominates this metric; it measures neither
+peak link memory nor parallel system-wide memory commitment.
 
 When the dev profile is tuned (mold linker, cranelift dev backend,
 `debug = "line-tables-only"`, `[profile.dev.package."*"] debug =
-false` — all set by harbor-rs's `mkCargoConfig` defaults), the bulk
-of system memory pressure during a build is the *parallel sum* of
-rustc child processes, not any single child's peak. The MaxRSS
-metric will not move when those settings change, even when the
-build's actual host-side memory pressure changes substantially.
+false` — harbor-rs's `mkCargoConfig` defaults), the *parallel sum* of
+rustc child processes drives system memory pressure, not any single child's
+peak. MaxRSS can stay flat when those settings change, even if host memory
+pressure shifts substantially.
 
 ## What to measure instead
 
-Two metrics worth tracking:
-
 - **rustc VmHWM peak** — the highest `VmHWM` reached by any single
-  rustc child during the build. Indicates per-process consolidation:
-  when this rises, `codegen-units` was lowered (each rustc handles
-  larger codegen units).
+  rustc child during the build. A rise indicates per-process consolidation:
+  lowering `codegen-units` gives each rustc larger codegen units.
 - **System memory committed** —
-  `MemAvailable(start) - min(MemAvailable during build)`. Indicates
-  aggregate host-side pressure. Noisy because other host processes
-  consume/release memory during the few seconds the build takes;
-  prefer relative comparisons across back-to-back runs.
+  `MemAvailable(start) - min(MemAvailable during build)`. Measures aggregate
+  host-side pressure. Other host processes consume/release memory during the
+  few seconds a build takes, so compare back-to-back runs.
 
-`ld.lld` and `mold` are too short-lived to sample reliably at
-80 ms cadence on this codebase (cranelift dev mode + cargo's
-incremental linker complete the link step in well under 100 ms),
-so neither shows up. The link step is not the bottleneck for
-steampipe-shaped dev builds; rustc codegen is.
+The sampler did not observe `ld.lld` or `mold` peaks at an 80 ms cadence (on
+this codebase, cranelift dev mode and cargo's incremental linker finish well
+under 100 ms). Rustc codegen, not linking, is the bottleneck for steampipe dev
+builds.
 
 ## Reproduction script
 
@@ -92,27 +85,28 @@ echo "system memory committed (kB): $committed" | tee -a "$SUMMARY_LOG"
    cargo build --workspace && cargo clean
    ```
 
-   Without this, the first measured run hits cold disk I/O and looks
-   much slower / smaller-RSS than the second run hits, swamping any
-   real signal from config changes. A 13× difference in fs-input
-   blocks between cold and warm runs has been observed.
+   Cold disk I/O makes the first measured run look much slower and its RSS
+   smaller than the second run's, masking config changes. Cold and warm runs
+   have differed by 13× in fs-input blocks.
 
-2. **`cargo clean` between configs**. Cargo's incremental cache
-   invalidates on profile changes anyway, but force the issue.
+2. **`cargo clean` before each measured build**. Clean explicitly before every
+   measured run—both between configs and between back-to-back runs of the same
+   config—so each measurement builds from a clean target directory rather than
+   running an incremental no-op.
 
-3. **Two back-to-back runs per config**. Single-run noise on
-   `MemAvailable` deltas is high; the second-of-two readings on
-   both configs gives stable per-rustc-peak deltas.
+3. **Two back-to-back clean runs per config**. Single-run `MemAvailable` deltas
+   are noisy. Run `cargo clean` before each measured build and compare the
+   second reading from each config for stable per-rustc-peak deltas.
 
-4. **Compare relative, not absolute**. Atlas's idle MemAvailable
-   varies 30-50 GiB depending on what other host services are
-   doing; the absolute "system committed" number is only
-   meaningful as a delta between configs measured close in time.
+4. **Compare relative, not absolute**. Idle MemAvailable on the reference host
+   varies 30-50 GiB with other host services' activity. Compare "system
+   committed" only between configs measured close in time.
 
 ## Known result (2026-05-27)
 
-Atlas, warm pagecache, `cargo build --workspace` after `cargo
-clean`, mold linker + cranelift dev backend (harbor-rs defaults):
+Linux development workstation (2026-05-27), warm pagecache,
+`cargo build --workspace` after `cargo clean`, mold linker + cranelift dev
+backend (harbor-rs defaults):
 
 | Config | rustc VmHWM peak | system committed | wall |
 |---|---:|---:|---:|
@@ -123,26 +117,21 @@ clean`, mold linker + cranelift dev backend (harbor-rs defaults):
 Lessons:
 
 - `codegen-units = 32` raised per-process rustc peak by ~1.5%
-  without a wall-clock win for steampipe; harbor-rs's
-  `devCodegenUnits` parameter is left null on this project.
+  without improving wall time for steampipe. This project leaves harbor-rs's
+  `devCodegenUnits` parameter null.
 - The debug-info cuts (`debug = "line-tables-only"`,
   `split-debuginfo = "unpacked"`, deps `debug = false`) hold
   per-process rustc peak flat while cutting system commitment by
-  ~20%. They are the actual reliability win.
-- ld.lld peak was not observable; cranelift + mold finish the
-  link in well under 100 ms. The peak that matters on this
-  codebase is rustc codegen, not link.
+  ~20%, the main reliability gain.
+- The sampler did not observe ld.lld's peak at an 80 ms cadence. Measure rustc
+  codegen, not linking, on this codebase.
 
-If you tune the dev profile further, re-run the script above and
-compare against the previous-best baseline rather than against
-absolute numbers from a different host or kernel.
+After further dev profile tuning, rerun the script and compare against the
+previous-best baseline, not absolute numbers from a different host or kernel.
 
 ## See also
 
-- [VM resources](../configuration/vm-resources.md) — runtime
-  memory budgets for steampipe-managed VMs (a different memory
-  surface, but the same "measure with VmHWM, not RSS" rule
-  applies).
+- [VM resources](../configuration/vm-resources.md) — runtime memory budgets
+  for steampipe-managed VMs. Measure with VmHWM, not RSS, there too.
 - harbor-rs's `mkCargoConfig` `enableDevProfileOpts` and
-  `devCodegenUnits` parameters — the upstream knobs that this
-  project leaves at defaults.
+  `devCodegenUnits` parameters — this project uses the upstream defaults.

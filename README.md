@@ -8,17 +8,15 @@
 
 A NixOS microVM cluster orchestrator for automated multiplayer game testing.
 
-Originally developed as internal tooling for
-[chessbender](https://store.steampowered.com/app/3171330/Regicide/) — an
-online multiplayer chess game built with Rust and Steamworks — `cluster-ctl`
-manages a fleet of lightweight NixOS VMs on a single host, handles Steam
-authentication across all of them, deploys game binaries, and runs coordinated
-end-to-end test sessions with heartbeat monitoring, failure capture, and
-historical reporting.
+Originally built as an internal tool for an online
+multiplayer chess game built with Rust and Steamworks, `cluster-ctl` manages
+lightweight NixOS VMs on one host, handles Steam authentication on each VM,
+deploys game binaries, and coordinates end-to-end tests with heartbeat
+monitoring, failure capture, and historical reporting.
 
-While the defaults still reflect the chessbender setup, every game-specific
-value is configurable via `steampipe.toml`, making `cluster-ctl` usable for
-any Steam-based multiplayer game that needs automated multi-peer testing.
+The defaults reflect chessbender's setup, but every game-specific value is
+configurable in `steampipe.toml`, so `cluster-ctl` can automate multi-peer
+testing for any Steam-based multiplayer game.
 
 ---
 
@@ -47,13 +45,13 @@ any Steam-based multiplayer game that needs automated multi-peer testing.
 
 ## Prerequisites
 
-`cluster-ctl` is a host-side tool that orchestrates NixOS microVMs. You need:
+To run `cluster-ctl` on the host, you need:
 
 - **Linux host** (tested on NixOS, should work on any distro with the
   dependencies below)
 - **NixOS microVM runners** — pre-built VM images with your game's runtime
-  dependencies. In the chessbender project these live in
-  `nix/test-cluster/` and are built via `nix build .#vm-runners`.
+  dependencies. Chessbender defines them in `nix/test-cluster/` and builds
+  them with `nix build .#vm-runners`.
   Each VM gets a runner at `<runners-dir>/vm-N/bin/microvm-run`.
 - **SSH key pair** — the VMs must accept passwordless SSH. Default location:
   `<project-root>/nix/test-cluster/cluster_key`
@@ -67,8 +65,8 @@ any Steam-based multiplayer game that needs automated multi-peer testing.
 
 ### How chessbender provides these
 
-In the chessbender repository, the NixOS VM images are defined as a Nix flake
-output. A simplified view of the relationship:
+Simplified layout of how chessbender defines its NixOS VM images as a Nix flake
+output:
 
 ```
 chessbender/
@@ -76,8 +74,8 @@ chessbender/
 ├── nix/
 │   └── test-cluster/
 │       ├── default.nix              # NixOS module for VM configuration
-│       ├── cluster_key              # SSH private key (baked into VMs)
-│       └── cluster_key.pub          # matching public key
+│       ├── cluster_key              # SSH private key (stays on host)
+│       └── cluster_key.pub          # matching public key (baked into VMs)
 ├── steampipe.toml                   # cluster-ctl configuration
 ├── vendor/
 │   └── steamworks-rs/...            # Steam SDK
@@ -99,7 +97,7 @@ packages.vm-runners = buildMicroVMRunners {
 };
 ```
 
-After `nix build .#vm-runners`, you get a result directory with
+`nix build .#vm-runners` creates a result directory with
 `vm-1/bin/microvm-run` through `vm-7/bin/microvm-run`.
 
 ---
@@ -126,22 +124,26 @@ nix run github:user/steampipe -- --help
 cargo install --path /path/to/steampipe
 ```
 
-The binary is called `cluster-ctl`.
+This installs `cluster-ctl`.
 
 ---
 
 ## Quick start
 
-This walks through a complete session — from zero to running an 8-player test.
+Set up, run, and tear down an 8-player test.
 
 ### 1. Generate a config file
 
+A fresh project has no `steampipe.toml` root marker yet, so pass
+`--project-root .`:
+
 ```bash
 cd /path/to/your-game
-cluster-ctl init
+cluster-ctl --project-root . init
 ```
 
-This creates `steampipe.toml`. Edit it to match your project:
+Edit the generated `steampipe.toml` to match your project (at minimum the four
+required fields `binary_name`, `cargo_package`, `vm_user`, and `remote_dir`):
 
 ```toml
 binary_name = "my-game"
@@ -161,7 +163,12 @@ host_ip = "10.0.100.254"
 udp_port = 27100
 ```
 
-### 2. Set up networking
+### 2. Set up networking (manual / non-NixOS hosts only)
+
+On a NixOS host managed by `services.steampipe-cluster`, **skip `net-up` and
+`net-down`**: the NixOS module already manages `br-cluster`, TAP devices, and
+NAT (`net-up` fails on an existing bridge and `net-down` can delete it). For a
+manually managed network:
 
 ```bash
 sudo cluster-ctl --vm-count 7 net-up
@@ -172,21 +179,25 @@ This creates:
 - TAP devices `tap-vm-1` through `tap-vm-7`
 - nftables NAT rules so VMs can reach the internet
 
-### 3. Start VMs
+### 3. Log into Steam on each VM (on idle slots)
 
-```bash
-cluster-ctl --vm-count 7 up --runners-dir ./result
-```
+Run Steam login while VM slots are idle (before starting runtime VMs), because
+credential-backed login reuses any SSH-reachable target without checking that
+it is a login runner or mounts the writable Steam share. Any runtime runner
+that uses the persisted Steam session must mount the same writable
+`loginStateDir` share (the default NixOS runtime runners in `nix/module.nix` do
+not mount it).
 
-Each VM boots and `cluster-ctl` waits for SSH to become reachable.
+#### Recommended: NixOS host
 
-### 4. Log into Steam on each VM
-
-#### Recommended: NixOS host (canix)
-
-Set `services.steampipe-cluster.loginRunners.enable = true` and run
-`nixos-rebuild switch`. See also: [NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough).
-Then from any directory:
+Follow the
+[two-rebuild installation procedure](docs/src/getting-started/installation.md#recommended-nixos-module)
+to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, enable
+`services.steampipe-cluster.loginRunners.enable = true` with
+`loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
+[NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough)).
+Then run these commands from outside a project tree (so the CLI uses the NixOS
+module's SSH user and key rather than a project config):
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -194,22 +205,27 @@ cluster-ctl steam login vm-3      # single VM
 cluster-ctl steam login vm-3 -+   # vm-3..vm-N
 ```
 
-No flags needed: the host config provides the VM count, SSH key, credentials
-path, login state directory, and fallback login-runner directory. With
-credentials configured, login boots or reuses the VM, drives the Steam GUI under
-sway, and records only GUI-valid Steam sessions in `loginStateDir`.
+The host config supplies the VM count, SSH key, credentials path, login state
+directory, and login-runner directory, so no flags are needed. If you
+configure credentials, login boots or reuses the login VM, drives the Steam GUI
+under sway, and lets Steam save GUI-valid session artifacts in the mounted
+`loginStateDir` share; a VM without configured credentials uses manual VNC
+(finish any manual VNC sessions before continuing).
 
 #### Fallback: project flake (non-NixOS hosts)
 
-When the host is not using the NixOS module, supply the credentials file and
-login-state directory explicitly. Supply `--login-runners-dir` only for the
-manual VNC fallback.
+Without the NixOS module, configure `loginStateDir` in your discovered host
+JSON, ensure your login runners (and any runtime runners using that session)
+mount that same directory, and pass `--login-runners-dir` for both
+credential-backed GUI login and manual VNC login:
 
 ```bash
+# Credential-backed GUI login
 cluster-ctl --vm-count 7 --credentials secrets/steam-creds.toml \
-  steam login --login-state-dir /var/lib/steampipe/logins
+  steam login --login-runners-dir ./result-login
 
-# Manual fallback: boot login VMs and complete Steam login over VNC.
+# Manual VNC login (applies only when neither --credentials nor host JSON
+# credentialsPath supplies credentials for the target VM)
 cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```
@@ -227,16 +243,44 @@ steam_user = "testaccount2"
 steam_pass = "password2"
 ```
 
-The file can also be age-encrypted (`.age` extension) — `cluster-ctl` will
-decrypt with `rage`/`age` via ssh-agent automatically.
+`cluster-ctl` decrypts age-encrypted credentials files (`.age` extension) by
+trying `rage -d` and falling back to `age -d` (without passing `-i`, so
+agent-only SSH decryption is not guaranteed).
 
-### 5. Verify Steam sessions
+### 4. Optionally verify Steam sessions
+
+On a NixOS host (still outside a project tree so the CLI uses the NixOS
+module's SSH user and key):
 
 ```bash
+cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
+```
+
+Or on a non-NixOS host with a project runner that mounts the saved
+`loginStateDir` share:
+
+```bash
+cd /path/to/your-game
 cluster-ctl --vm-count 7 steam check --runners-dir ./result
 ```
 
-Boots each VM, verifies the Steam login is valid and Steam doesn't crash.
+Boots each VM to check that `loginusers.vdf` contains a 17-digit SteamID and
+Steam reaches the logged-on state in its connection logs, stopping any active
+VMs and shutting down its own probes afterward. The runner passed via
+`--runners-dir` must itself mount the saved `loginStateDir` share (stock NixOS
+runtime runners do not mount it and `mkTestCluster` disables `nixosIntegration`
+by default, so a runner without that mount reports a valid login as missing).
+
+### 5. Start VMs
+
+Return to your game checkout before starting project VMs:
+
+```bash
+cd /path/to/your-game
+cluster-ctl --vm-count 7 up --runners-dir ./result
+```
+
+`cluster-ctl` boots each VM and waits for SSH.
 
 ### 6. Deploy and test
 
@@ -252,17 +296,32 @@ cluster-ctl --vm-count 7 test --players 8 --network lan --max-runs 5
 
 ```bash
 cluster-ctl --vm-count 7 down
+```
+
+Only if you created the bridge manually with `net-up` **and** confirmed all VMs
+and other clusters using the network are stopped (skip this on NixOS hosts
+managed by `services.steampipe-cluster`, where `net-down` can delete the
+module-managed bridge and independently attempts to delete the `ip cluster`
+nftables table if present), tear down the
+network and delete only the TAP devices created by that manual setup (`down`
+releases the slot claims before `net-down`, so `net-down` leaves those TAPs
+behind):
+
+```bash
 sudo cluster-ctl --vm-count 7 net-down
+for i in 1 2 3 4 5 6 7; do sudo ip tuntap del dev "tap-vm-$i" mode tap; done
 ```
 
 ---
 
 ## Project configuration
 
-`cluster-ctl` loads `steampipe.toml` from your project root (auto-detected by
-walking up from CWD to find a `Cargo.toml` with `[workspace]`).
+`cluster-ctl` walks up from CWD to find `steampipe.toml` (or uses
+`--project-root`).
 
-All fields are optional — unset values use the chessbender defaults.
+Four project-identity fields are required: `vm_user`, `remote_dir`,
+`binary_name`, and `cargo_package`. Other fields are optional and fall back to
+built-in defaults.
 
 ```toml
 # ─── Game identity ───
@@ -292,19 +351,13 @@ udp_port = 27100
 # ─── Cluster identity (for multi-cluster setups) ───
 [cluster]
 name = "default"
-
-# ─── Per-VM resource overrides ───
-[[vm]]
-index = 1
-ram_mb = 4096
-cpus = 2
 ```
 
 ### Configuration priority
 
-Values are resolved in order: **CLI flags > steampipe.toml > built-in defaults**.
+Precedence: **CLI flags > steampipe.toml > built-in defaults**.
 
-The `--project-root` flag overrides auto-detection. `--ssh-key` overrides the
+`--project-root` overrides auto-detection. `--ssh-key` overrides the
 config file value. `--cluster` overrides the `[cluster].name` field.
 
 ---
@@ -317,7 +370,7 @@ config file value. `--cluster` overrides the `[cluster].name` field.
 sudo cluster-ctl --vm-count 7 net-up
 ```
 
-This creates a bridge topology:
+The command sets up this bridge topology:
 
 ```
  Host (10.0.100.254)
@@ -338,11 +391,12 @@ Each VM's MAC address is deterministic (`52:54:00:cb:00:0N`).
 
 ### Tearing down
 
-```bash
-sudo cluster-ctl --vm-count 7 net-down
-```
-
-Removes all TAP devices, the bridge, and the nftables `cluster` table.
+Stop all VMs using the network first, then follow the guarded teardown
+instructions in [Tear down](#7-tear-down) (and
+[Cluster Network](docs/src/networking/cluster-network.md#tearing-down)). Skip
+`net-down` on NixOS hosts managed by `services.steampipe-cluster` because it can
+delete the module-managed bridge and independently attempts to delete the
+`ip cluster` nftables table if present.
 
 ### Custom nft path
 
@@ -362,15 +416,17 @@ sudo cluster-ctl --vm-count 7 net-up --nft /run/current-system/sw/bin/nft
 cluster-ctl --vm-count 7 up --runners-dir ./result
 ```
 
-`up` reserves `N` free slots from the pool and prints the actual leased set,
-for example `Reserved: vm-2, vm-4`. Those are the VM names every follow-up
-command operates on.
+`up` reserves `N` free slots from the pool and prints their names, for example
+`Reserved: vm-2, vm-4`. Commands on an existing cluster (such as `status` and
+`deploy`) operate on those claimed slots; Steam `login`, `warm`, and `check`
+resolve targets separately.
 
 For each VM:
 1. Stops any existing instance (PID file + orphan cleanup)
-2. Launches `<runners-dir>/vm-N/bin/microvm-run`
-3. Records PID in `$XDG_STATE_HOME/steampipe/vm-N.pid`
-4. Waits for SSH readiness (30s timeout with exponential backoff)
+2. Checks available host RAM and waits on the host memory admission gate
+3. Launches `<runners-dir>/vm-N/bin/microvm-run`
+4. Records PID in `$XDG_STATE_HOME/steampipe/<cluster>/vm-N.pid`
+5. Waits for SSH readiness (30s timeout with exponential backoff)
 
 ### Stopping VMs
 
@@ -378,8 +434,10 @@ For each VM:
 cluster-ctl --vm-count 7 down
 ```
 
-Kills each VM by PID, cleans up orphaned `microvm@vm-N` processes, removes
-leftover socket files.
+Normally asks each guest to run `systemctl poweroff` (falling back to
+force-stop on `--force`, unreachability, or timeout), then runs backend cleanup
+to stop recorded virtiofsd helpers, reap orphaned `microvm@vm-N` processes, and
+remove leftover socket files.
 
 ### Restarting specific VMs
 
@@ -404,23 +462,26 @@ vm-2     10.0.100.2     fixture          4242   UP     OK     OK       OK
 vm-4     10.0.100.4     fixture          4249   UP     OK     OK       ─
 ```
 
-`status` shows only the VMs currently claimed by this cluster. Unowned slots and
-slots leased by other clusters are omitted.
-
-All checks run in parallel.
+`status` checks VMs in parallel and shows only those this cluster currently
+holds, omitting free slots and slots leased by other clusters.
 
 ---
 
 ## Steam setup
 
-Steam must be authenticated on each VM before testing. `cluster-ctl` provides
-two methods.
+Before testing, use one of the two `cluster-ctl` methods below to authenticate
+Steam on each VM.
 
-### Recommended: NixOS host (canix)
+### Recommended: NixOS host
 
-Set `services.steampipe-cluster.loginRunners.enable = true` and run
-`nixos-rebuild switch`. See also: [NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough).
-Then from any directory:
+Follow the
+[two-rebuild installation procedure](docs/src/getting-started/installation.md#recommended-nixos-module)
+to bootstrap `/var/lib/steampipe/ssh/cluster_key.pub`, enable
+`services.steampipe-cluster.loginRunners.enable = true` with
+`loginRunners.sshAuthorizedKey`, and run `nixos-rebuild switch` (see also the
+[NixOS module walkthrough](docs/src/configuration/host-config.md#nixos-module-walkthrough)).
+Then run these commands from outside a project tree (so the CLI uses the NixOS
+module's SSH user and key rather than a project config):
 
 ```bash
 cluster-ctl steam login           # all VMs (default)
@@ -428,17 +489,19 @@ cluster-ctl steam login vm-3      # single VM
 cluster-ctl steam login vm-3 -+   # vm-3..vm-N
 ```
 
-No flags needed: the host config provides the VM count, SSH key, credentials
-path, login state directory, and fallback login-runner directory. With
-credentials configured, login boots or reuses the VM, drives the Steam GUI under
-sway, and records only GUI-valid Steam sessions in `loginStateDir`.
+The host config supplies the VM count, SSH key, credentials path, login state
+directory, and login-runner directory, so no flags are needed. If you
+configure credentials, login boots or reuses the login VM, drives the Steam GUI
+under sway, and lets Steam save GUI-valid session artifacts in the mounted
+`loginStateDir` share; a VM without configured credentials uses manual VNC.
 
 ### Fallback: project flake (non-NixOS hosts)
 
-When the host is not using the NixOS module, supply the credentials file and
-login-state directory explicitly.
+Without the NixOS module, configure `loginStateDir` in your discovered host
+JSON, ensure your login runners mount that same directory, and pass
+`--login-runners-dir`:
 
-You can target specific VMs or continue from a starting point:
+Target specific VMs or start at a given VM and continue through the rest:
 
 ```bash
 # Login only vm-3
@@ -447,20 +510,20 @@ cluster-ctl --vm-count 7 steam login vm-3 \
 
 # Login vm-3 through vm-7
 cluster-ctl --vm-count 7 steam login vm-3 -+ \
-  --login-state-dir /var/lib/steampipe/logins
+  --login-runners-dir ./result-login
 ```
 
-#### Headless token login (credentials file)
+#### Credential-backed GUI login (credentials file)
 
 ```bash
 cluster-ctl --vm-count 7 \
   --credentials secrets/steam-creds.toml \
-  steam login --login-state-dir /var/lib/steampipe/logins
+  steam login --login-runners-dir ./result-login
 ```
 
-Boots or reuses each selected VM, types credentials into the Steam GUI, and
-writes the resulting GUI-valid session artifacts into `loginStateDir`. If Steam
-requires a Guard code, use the host dialog, `--code`, or
+Boots or reuses each selected login VM, enters credentials in the Steam GUI,
+and lets Steam save GUI-valid session artifacts in the mounted `loginStateDir`
+share. If Steam requires a Guard code, use the host dialog, `--code`, or
 `STEAMPIPE_GUARD_CODE`.
 
 #### Manual fallback (VNC)
@@ -470,18 +533,31 @@ cluster-ctl --vm-count 7 steam login \
   --login-runners-dir ./result-login
 ```
 
-The fallback boots a 4GB login VM, starts `sway` + `wayvnc`, and leaves the VM
-running so you can complete Steam login over VNC.
+When a VM has no configured credentials, `steam login` boots a 4GB login VM,
+starts `sway` and `wayvnc`, and waits on stdin until you press Enter. Complete
+Steam login over VNC, press Enter in the CLI so `cluster-ctl` stops the login
+VM (attempting a graceful Steam exit, then stopping the hypervisor), then
+verify while the slot is idle with
+`cluster-ctl --vm-count 7 steam check <vm> --runners-dir ./result-login` (using
+the same cluster/lock settings and a runner that mounts the saved
+`loginStateDir` share). If stdin hits EOF or is nonblocking, the command returns
+with the VM left running—clean it up using the same cluster and lock settings
+(for example `cluster-ctl --vm-count 7 down`). Manual VNC bypasses the Guard
+prompt provider, so its stdin wait is not disabled by `--non-interactive`.
 
 ### Checking Steam health
 
+Run `steam check` only on idle slots: it stops each target VM before booting
+its probe. Point `--runners-dir` at a login or runtime runner directory that
+mounts the saved `loginStateDir` share (such as `./result-login`):
+
 ```bash
-cluster-ctl --vm-count 7 steam check --runners-dir ./result
+cluster-ctl --vm-count 7 steam check --runners-dir ./result-login
 ```
 
-Boots each VM one at a time, verifies:
-- `loginusers.vdf` exists with a `PersonaName`
-- Steam starts and survives for 12 seconds
+Boots VMs one at a time and checks that:
+- `loginusers.vdf` exists with a 17-digit SteamID (a missing `PersonaName` is accepted)
+- Steam starts and reaches the logged-on state in its connection logs
 
 ### Viewing account status
 
@@ -500,7 +576,7 @@ vm-3     ─      ─                    ─
   Run `cluster-ctl steam login <vm> --force` for each VM that is not GUI-valid
 ```
 
-Also warns about duplicate accounts.
+The account listing also warns about duplicates.
 
 ---
 
@@ -523,12 +599,12 @@ Deployment syncs these files to each VM via `rsync`:
 3. `steam_appid.txt`
 4. The `assets/` directory
 
-All paths are configurable via `steampipe.toml`.
+Configure these paths in `steampipe.toml`.
 
 ### Verification
 
-`--verify` computes a SHA-256 checksum of the local binary and compares it
-against `sha256sum` on each VM. Catches partial transfers or corruption.
+`--verify` compares the local binary's SHA-256 checksum with `sha256sum` on
+each VM to catch partial transfers or corruption.
 
 ```
 ==> Verifying deployments (binary SHA-256: a1b2c3d4e5f6...)
@@ -547,8 +623,8 @@ against `sha256sum` on each VM. Catches partial transfers or corruption.
 cluster-ctl --vm-count 7 run -- --mode lan --port 27100
 ```
 
-Starts sway + Steam + your game binary on each VM. Trailing arguments are
-passed to the game. (Weston is available as `--display weston` but experimental.)
+Starts sway, Steam, and your game binary on each VM and passes trailing
+arguments to the game. `--display weston` enables experimental Weston support.
 
 ### Stop the game
 
@@ -566,27 +642,33 @@ cluster-ctl --vm-count 7 steam start
 
 ## End-to-end testing
 
-The `test` command is the core workflow — it automates the full test cycle.
+`test` automates the full test cycle.
 
 ### Basic usage
+
+For all `--network steam` runs (even with custom `--vm-args` or `--host-args`),
+the **host operator** must be logged into Steam as well (VM sessions alone do
+not satisfy the host SteamID lookup).
 
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
 cluster-ctl --vm-count 7 test --players 8 --network lan
 
-# 10 consecutive runs over Steam networking, stop on first failure
+# 10 consecutive runs over Steam networking (stops on first failure by default;
+# pass --no-stop-on-failure to keep running)
 cluster-ctl --vm-count 7 test \
   --players 4 \
   --network steam \
-  --max-runs 10 \
-  --stop-on-failure true
+  --max-runs 10
 ```
 
 ### What `test` does
 
-1. **Build** — `cargo build --release -p <cargo_package>` (skip with
-   `--build false`)
-2. **Deploy** — rsync to all VMs (skip with `--deploy false`)
+1. **Build** — `cargo build --release -p <cargo_package>` inside the deploy
+   step (skip with `--no-build`, or skip both build and deploy with
+   `--no-deploy`)
+2. **Deploy** — rsync to all VMs (skip with `--no-deploy`, which also skips the
+   build step)
 3. **Start Steam** — if `--network steam`, ensures Steam is running on all VMs
 4. **Run loop** — for each iteration:
    - Kill any leftover game processes on VMs
@@ -595,21 +677,21 @@ cluster-ctl --vm-count 7 test \
    - Launch game on each VM via SSH (detached, logging to `game.log`)
    - Launch game locally (host player)
    - **Monitor** — poll heartbeat files (`game_progress_*.json`) every 2s
-     (local) and 10s (VMs). If a heartbeat stalls for 30s, kill everything.
+     (local) and 10s (VMs). If a heartbeat stalls for `--heartbeat-stall-secs`
+     (default 30s), kill everything.
    - Wait for local process exit or timeout
    - Classify result: PASS (exit 0), FAIL (non-zero exit), TIMEOUT
    - Collect VM logs, panic sidecars, and core dumps on failure
    - Optionally capture screenshots on failure
 5. **Report** — summary with pass/fail/timeout counts
-6. **Save** — results stored in test history
+6. **Save** — write results to test history
 
 ### Failure artifacts
 
 On each VM launch, `cluster-ctl` creates a run-specific core directory under
 `/tmp/cluster-cores/<cluster>/<vm>/<run-id>/`, sets `kernel.core_pattern` to
-`core.%e.%p` inside that directory, and prunes older per-VM core directories so
-only the newest three runs remain. The game child is launched after
-`ulimit -c unlimited`.
+`core.%e.%p` in that directory, and keeps only the newest three per-VM core
+directories. It runs `ulimit -c unlimited` before launching the game child.
 
 When a run fails, teardown stages panic sidecars and core files with a bounded
 copy timeout and downloads them under:
@@ -632,19 +714,21 @@ characters replaced by `-`.
 | `--vm-args` | — | Args for game on VMs |
 | `--host-args` | — | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
-| `--timeout` | `300` | Per-run timeout in seconds |
+| `--timeout` | `300` | No-progress timeout per run in seconds |
+| `--hard-timeout` | `max(1800, 5 × timeout)` | Emergency wall-clock cap per run in seconds (starts when game-process monitoring begins) |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
-| `--stop-on-failure` | `true` | Stop after first failure |
-| `--deploy` | `true` | Deploy before testing |
-| `--build` | `true` | Build before deploying |
+| `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
+| `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
+| `--no-deploy` | `false` | Skip deploy (and the build inside deploy) before testing |
+| `--no-build` | `false` | Skip `cargo build` before deploying |
 | `--filter-pattern` | (built-in) | Regex for output filtering |
 | `--output-file` | — | Write full output to file |
 | `--capture-on-failure` | `false` | Screenshot VMs on failure |
 
 ### Exit code labels
 
-The test harness maps game exit codes to descriptive labels. These are
-specific to chessbender but demonstrate the pattern:
+Chessbender's exit codes illustrate how the test harness maps game exit codes
+to labels:
 
 | Code | Label |
 |------|-------|
@@ -661,21 +745,28 @@ specific to chessbender but demonstrate the pattern:
 
 ### Heartbeat protocol
 
-Your game should write periodic progress files to its working directory:
+Your game should write periodic `game_progress_*.json` files under
+`STEAMPIPE_HEARTBEAT_DIR`, copying `run_id` from `STEAMPIPE_RUN_ID` alongside
+`timestamp_ms` and advancing semantic progress (`progress_seq` or monitored
+phase/round/turn fields) as work progresses:
+
+Example `game_progress_player1.json`:
 
 ```json
-// game_progress_player1.json
-{ "timestamp_ms": 1710700000000 }
+{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000, "progress_seq": 1 }
 ```
 
-`cluster-ctl` watches these files on both the host and VMs. If the minimum
-timestamp across all players stops advancing for 30 seconds, the test is
-killed as stalled. This catches deadlocks and hangs that wouldn't trigger a
-timeout.
+Each participating VM must write a current-run heartbeat (matching
+`STEAMPIPE_RUN_ID`) within 30 seconds of when monitoring begins to satisfy
+launch readiness; timestamp-only legacy files do not satisfy that check. During
+the run, `cluster-ctl` tracks host and VM heartbeats separately and kills a
+stalled test if either stops advancing for `--heartbeat-stall-secs` (default 30
+seconds), or if semantic progress stays unchanged for `--timeout` even while
+timestamps keep advancing (up to the wall-clock cap set by `--hard-timeout`).
 
 ### Test history
 
-Results are automatically saved to `$XDG_STATE_HOME/steampipe/test_history.json`.
+The harness automatically saves results to `$XDG_STATE_HOME/steampipe/<cluster>/test_history.json`.
 
 ```bash
 # View history
@@ -728,11 +819,8 @@ cluster-ctl --vm-count 7 netem-show
 sudo cluster-ctl --vm-count 7 netem-reset
 ```
 
-This is powerful for testing:
-- How your netcode handles packet loss
-- Behavior under high-latency connections
-- Bandwidth-constrained environments
-- Combined degradation scenarios
+Test how your netcode handles packet loss, high latency, and limited
+bandwidth, alone or in combination.
 
 ---
 
@@ -744,8 +832,8 @@ This is powerful for testing:
 cluster-ctl --vm-count 7 watch
 ```
 
-Opens a full-screen terminal UI showing real-time status of all VMs (running,
-SSH, Steam, game). Refreshes every 5 seconds.
+The full-screen terminal UI shows live status for all VMs (running, SSH,
+Steam, game) and refreshes every 5 seconds.
 
 Controls:
 - `q` — quit
@@ -768,7 +856,7 @@ cluster-ctl --vm-count 7 logs --follow
 cluster-ctl --vm-count 7 logs --follow -n 50
 ```
 
-Output looks like:
+Example output:
 
 ```
 [vm-1] Player connected: 76561198000000001
@@ -777,7 +865,7 @@ Output looks like:
 [vm-3] Received move: e2e4
 ```
 
-Each VM gets a different color. `Ctrl+C` to stop.
+Each VM gets a different color. Press `Ctrl+C` to stop.
 
 ### Collecting logs (one-shot)
 
@@ -799,32 +887,33 @@ cluster-ctl --vm-count 7 screenshot
 cluster-ctl --vm-count 7 screenshot -o ./captures
 ```
 
-Requires `grim` installed in the VMs and sway running (weston is experimental).
+Install `grim` in the VMs and run sway (weston is experimental).
 
 ---
 
 ## Snapshots
 
-Save and restore VM state directories for fast iteration. Useful for skipping
-the slow Steam login cycle.
+Save and restore VM-local state directories when iterating:
 
 ```bash
-# Save current state after Steam login
+# Save current VM-local state
 cluster-ctl --vm-count 7 snapshot-save after-login
 
 # List snapshots
 cluster-ctl --vm-count 7 snapshot-list
 
-# Restore a snapshot
-cluster-ctl --vm-count 7 down  # stop VMs first
-cluster-ctl --vm-count 7 snapshot-restore after-login
-
 # Delete a snapshot
 cluster-ctl --vm-count 7 snapshot-delete old-snapshot
 ```
 
-> **Warning:** Snapshots of running VMs may be inconsistent. Always stop VMs
-> before restoring.
+Snapshots cover VM-local state only. A Steam session on a writable virtiofs
+`loginStateDir/vm-N` share survives through the separate host share and is not
+rolled back by snapshot restore.
+
+> **Warning:** Snapshots of running VMs may be inconsistent, and do not restore
+> snapshots onto running VMs. Note that `cluster-ctl down` releases the
+> cluster's VM claims while `snapshot-restore` rejects a cluster with no
+> claimed VMs, so the current CLI cannot restore a snapshot after `down`.
 
 ---
 
@@ -879,23 +968,47 @@ cluster-ctl completions fish > ~/.config/fish/completions/cluster-ctl.fish
 
 ## Multiple clusters
 
-Run independent clusters simultaneously with the `--cluster` flag:
+Run independent clusters simultaneously on one shared bridge and slot pool with
+the `--cluster` flag (`--cluster` separates state directories and slot claims,
+not networking). Run both commands against a project root with `steampipe.toml`
+configured for a seven-slot pool (`max_vms = 7`) and the pool's shared,
+operator-writable absolute `--lock-dir` (reusing that same `--lock-dir` for
+`status` and `down`; in host-config-only mode without project configuration,
+`--vm-count 3` caps the lease search to `vm-1` through `vm-3`, so the second
+cluster cannot lease `vm-5` through `vm-7`). Reuse the pool's existing lock
+directory if one is already configured—pointing a second cluster at a different
+lock directory hides live claims and can let `up` stop a running VM on the same
+slot; only provision a new shared directory when the pool is idle and every
+user of the pool switches to it. Set up the shared network once (skip `net-up`
+on NixOS hosts managed by `services.steampipe-cluster`), build each runner
+directory to cover all seven leaseable slots (`vm-1` through `vm-7`), wait for
+the first `up` to finish, and verify with `status` that it claimed all four
+slots before starting the second (`up` writes slot claims after VM startup and
+can return successfully after a partial start):
 
 ```bash
-# Start a "nightly" cluster
-sudo cluster-ctl --vm-count 7 --cluster nightly net-up
-cluster-ctl --vm-count 7 --cluster nightly up --runners-dir ./result
+# Default pool lock dir (substitute the actual path if the pool uses a custom lock dir):
+LOCK_DIR="${XDG_RUNTIME_DIR:-/tmp}/steampipe"
+mkdir -p "$LOCK_DIR"
 
-# Start a "feature-branch" cluster with 3 VMs
-sudo cluster-ctl --vm-count 3 --cluster feature net-up
-cluster-ctl --vm-count 3 --cluster feature up --runners-dir ./result-feature
+# Set up the shared 7-slot bridge once (manual hosts only)
+sudo cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 7 net-up
+
+# Start a "nightly" cluster using 4 slots, then verify all 4 slots are claimed
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 4 --cluster nightly up --runners-dir ./result
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 7 --cluster nightly status
+
+# Start a "feature" cluster using the remaining 3 slots (reuse --lock-dir for status/down too)
+cluster-ctl --project-root /path/to/project --lock-dir "$LOCK_DIR" --vm-count 3 --cluster feature up --runners-dir ./result-feature
 ```
 
-Each cluster gets its own state directory
-(`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and can be managed
-independently.
+Each cluster has its own state directory
+(`$XDG_STATE_HOME/steampipe/<cluster-name>/`) and slot claims, while sharing
+`br-cluster` and the `tap-vm-*` pool (plus the `ip cluster` nftables table when
+created manually with `net-up`; the NixOS module uses NetworkManager shared
+mode for NAT).
 
-You can also set the default cluster name in `steampipe.toml`:
+Set the default cluster name in `steampipe.toml`:
 
 ```toml
 [cluster]
@@ -908,9 +1021,8 @@ name = "dev"
 
 ### Typestate pattern
 
-`ClusterConfig` uses a compile-time typestate to enforce that certain
-operations (starting VMs, Steam login/check) can only happen after the
-network bridge has been verified:
+`ClusterConfig` uses compile-time typestate to ensure operations such as
+starting VMs or Steam login/check run only after network bridge verification:
 
 ```rust
 ClusterConfig<Unchecked>           // from ::from_vm_count()
@@ -927,8 +1039,8 @@ ClusterConfig<Unchecked>           // from ::from_vm_count()
                 └── up(), restart(), steam_login(), steam_check()
 ```
 
-This is zero-cost — `PhantomData` is zero-sized, both states have identical
-memory layout.
+The states have identical memory layouts because `PhantomData` is zero-sized.
+There is no runtime cost.
 
 ### Parallel operations
 
@@ -946,7 +1058,7 @@ let results = par_each_vm(&config.vms, |vm| {
 
 ### State management
 
-Runtime state is stored per cluster under `$XDG_STATE_HOME/steampipe/`
+Each cluster stores runtime state under `$XDG_STATE_HOME/steampipe/`
 (typically `~/.local/state/steampipe/`):
 
 ```
@@ -967,13 +1079,13 @@ steampipe/
             └── vm-4/
 ```
 
-Snapshot directories key off the actual leased VM names, so a one-VM cluster
-may legitimately store state under `vm-7/` rather than `vm-1/`.
+Snapshots use the leased VM names, so a one-VM cluster may store state under
+`vm-7/` rather than `vm-1/`.
 
 ### SSH transport
 
-All VM communication goes through the system `ssh` binary (not libssh).
-Connection options are hardcoded for speed and non-interactive use:
+All VM communication uses the system `ssh` binary, not libssh. Hardcoded
+connection options favor speed and non-interactive use:
 
 - `ConnectTimeout=2` — fast failure
 - `StrictHostKeyChecking=no` — VMs are ephemeral
@@ -1051,4 +1163,10 @@ Setup:
 
 ## CI
 
-Woodpecker CI on Codeberg runs `cargo build`, `cargo test`, `cargo clippy`, and `cargo fmt --check` on every push and pull request. End-to-end tests requiring microVMs are excluded from CI and run locally.
+CI and native prebuild workflows in `.github/workflows/` run on pull requests
+and pushes to `trunk` or `simit/update/**` (with per-workflow path filtering;
+native prebuild also supports manual dispatch), covering `cargo build`,
+`cargo test`, `cargo clippy`, and the workflow's formatter check. Separately,
+Pages builds run on pushes to `trunk` or manual dispatch, and version-tag
+pushes trigger crate build workflows which then trigger the trusted publisher.
+End-to-end tests that require microVMs run locally, not in CI.

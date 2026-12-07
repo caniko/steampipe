@@ -1,9 +1,8 @@
 # Installation
 
-`cluster-ctl` ships as a Rust binary and a NixOS module. The NixOS module is
-the recommended install on NixOS hosts because it installs the binary and owns
-the host networking, host config, runner paths, and optional warm timer. The
-bare binary is the fallback for non-NixOS hosts.
+On NixOS, use the module: it installs the `cluster-ctl` Rust binary and manages
+host networking, host config, runner paths, and the optional warm timer. On
+other Linux hosts, use the bare binary.
 
 ## Recommended: NixOS module
 
@@ -50,11 +49,11 @@ bare binary is the fallback for non-NixOS hosts.
    }
    ```
 
-3. Replace `yourhostuser` and `tapOwnerUid` with the host user that will run
-   `cluster-ctl`. The UID should match the in-VM user, normally `1000`.
+3. Set `yourhostuser` and `tapOwnerUid` to the name and UID of the host user
+   that runs `cluster-ctl`. Match the in-VM user's UID, normally `1000`.
 
-4. First rebuild — bootstrap the cluster keypair. In your initial config, set
-   `loginRunners.enable = false;` and `runners.enable = false;`, then:
+4. To bootstrap the cluster keypair, set `loginRunners.enable = false;` and
+   `runners.enable = false;` in the initial config, then rebuild:
 
    ```bash
    sudo nixos-rebuild switch --flake .#myhost
@@ -63,13 +62,13 @@ bare binary is the fallback for non-NixOS hosts.
    The activation script creates the cluster keypair at
    `/var/lib/steampipe/ssh/cluster_key{,.pub}`.
 
-5. Paste the pubkey into the host config. Read the generated pubkey:
+5. Read the generated public key:
 
    ```bash
    sudo cat /var/lib/steampipe/ssh/cluster_key.pub
    ```
 
-   Add it to your config:
+   Paste it into your host config:
 
    ```nix
    services.steampipe-cluster.loginRunners = {
@@ -79,17 +78,16 @@ bare binary is the fallback for non-NixOS hosts.
    # And the same for runners.sshAuthorizedKey if you enabled runners.
    ```
 
-6. Rebuild with the key baked in:
+6. Rebuild with the key in the host config:
 
    ```bash
    sudo nixos-rebuild switch --flake .#myhost
    ```
 
-   The pubkey now lives in every login-runner's authorized_keys.
+   This adds the public key to every login runner's authorized_keys.
 
-Why two rebuilds? Flake evaluation runs in pure-eval mode, which forbids
-reading `/var/lib/*` from disk. The first rebuild creates the key on the host;
-the second rebuild bakes the key you just read into the VM closure.
+Pure flake evaluation cannot read `/var/lib/*` from disk. The first rebuild
+creates the key on the host; the second embeds the public key in the VM closure.
 
 7. Check the installed binary and host config:
 
@@ -98,16 +96,34 @@ the second rebuild bakes the key you just read into the VM closure.
    cluster-ctl steam info
    ```
 
-8. If `runners.enable = true;`, start the cluster or warm/check Steam from any
-   directory:
+8. Run Steam session checks while VM slots are idle (after `cluster-ctl steam login`
+   and before `cluster-ctl up`), from outside a project tree so the CLI uses
+   the NixOS module's SSH user and key. Both `steam check` and `steam warm`
+   stop existing target VMs before probing:
 
-   ```bash
-   cluster-ctl up
-   cluster-ctl steam check
-   cluster-ctl steam warm
-   ```
+   - If `loginRunners.enable = true;`, verify saved Steam logins against the
+     login runners that mount `loginStateDir`:
 
-`nixos-rebuild switch` gives you:
+     ```bash
+     cluster-ctl steam check --runners-dir /etc/steampipe/login-runners
+     ```
+
+   - To pre-warm Steam updates while slots are idle, pass a runner directory
+     that mounts the saved `loginStateDir` share (stock runtime runners do not
+     mount it):
+
+     ```bash
+     cluster-ctl steam warm --runners-dir /etc/steampipe/login-runners
+     ```
+
+   - Once verification is done, if `runners.enable = true;`, start the runtime
+     cluster:
+
+     ```bash
+     cluster-ctl up
+     ```
+
+`nixos-rebuild switch` sets up:
 
 - `cluster-ctl` on `PATH` at `/run/current-system/sw/bin/cluster-ctl`.
 - Bash, zsh, and fish shell completions unless
@@ -117,13 +133,14 @@ the second rebuild bakes the key you just read into the VM closure.
 - `/etc/steampipe/login-runners/` when `loginRunners.enable = true;`.
 - `/etc/steampipe/runners/` when `runners.enable = true;`.
 
-The module defaults are already tuned for host-level Steam workflows: login
-runners use QEMU without virtio-gpu, and runtime runners use
-cloud-hypervisor for headless warm/check flows.
+By default, the module uses QEMU without virtio-gpu for login runners (which
+mount `loginStateDir` for `steam login` and `steam check --runners-dir
+/etc/steampipe/login-runners`) and cloud-hypervisor for headless runtime
+runners.
 
 To pin a different binary derivation, set `services.steampipe-cluster.package`.
-See [Global host config](../configuration/host-config.md) for the full option
-surface.
+See [Global host config](../configuration/host-config.md) for the host-config
+schema and module walkthrough.
 
 ## Bare binary
 
@@ -140,10 +157,26 @@ With Cargo:
 cargo install --path /path/to/steampipe
 ```
 
-The bare binary does not configure the host. You are responsible for the host
-config at `~/.config/steampipe/host.json`, networking with
-`sudo cluster-ctl net-up`, and passing `--runners-dir <path>` for VM lifecycle
-and Steam commands. The NixOS module does that host integration for you.
+Unlike the NixOS module, the bare binary does not configure the host. Create
+either `~/.config/steampipe/host.json` or a system-wide `/etc/steampipe/host.json`,
+then run `net-up` from **outside a project tree** (so a discovered
+`steampipe.toml` does not supply network settings), passing the absolute path
+to whichever JSON file you created and an explicit `--lock-dir /run/steampipe`
+(under default `sudo` settings, omitting `--host-config` looks in root's config
+and `sudo` usually strips `XDG_RUNTIME_DIR`, which `--host-config` does not
+replace):
+
+```bash
+# If you created ~/.config/steampipe/host.json:
+sudo cluster-ctl --host-config "$HOME/.config/steampipe/host.json" --lock-dir /run/steampipe net-up
+
+# If you created /etc/steampipe/host.json:
+sudo cluster-ctl --host-config /etc/steampipe/host.json --lock-dir /run/steampipe net-up
+```
+
+Pass runner directories explicitly where required: `up`, `steam check`, and
+`steam warm` use `runnersDir`/`--runners-dir <path>`; `steam login` uses
+`loginRunnersDir`/`--login-runners-dir <path>`; `steam info` needs neither.
 
 ## Naming
 
@@ -154,13 +187,13 @@ Three names refer to the same toolchain:
 - `cluster-ctl` is the binary name. On a module-managed host,
   `which cluster-ctl` returns `/run/current-system/sw/bin/cluster-ctl`.
 - `services.steampipe-cluster` is the NixOS module option namespace. The
-  `-cluster` suffix is a remnant of the original test-cluster naming.
+  `-cluster` suffix comes from the original test-cluster name.
 
 ## Prerequisites
 
 `cluster-ctl` is a host-side tool that orchestrates NixOS microVMs. You need:
 
-- **Linux host** - tested on NixOS, should work on any distro with the
+- **Linux host** - tested on NixOS; should work on any distro with the
   dependencies below
 - **NixOS microVM runners** - pre-built VM images with your game's runtime
   dependencies

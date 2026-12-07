@@ -1,38 +1,41 @@
 # E2E Tests
 
-The `test` command automates the full test cycle: build, deploy, run, monitor,
-and report.
+`test` builds, deploys, runs, monitors, and reports on end-to-end tests.
 
 ## Basic usage
+
+For all `--network steam` runs (even with custom `--vm-args` or `--host-args`),
+the **host operator** must be logged into Steam as well (VM sessions alone do
+not satisfy the host SteamID lookup).
 
 ```bash
 # 8-player LAN test (host + 7 VMs), single run
 cluster-ctl --vm-count 7 test --players 8 --network lan
 
-# 10 consecutive runs over Steam networking, stop on first failure
+# 10 consecutive runs over Steam networking (stops on first failure by default;
+# pass --no-stop-on-failure to keep running)
 cluster-ctl --vm-count 7 test \
   --players 4 \
   --network steam \
-  --max-runs 10 \
-  --stop-on-failure true
+  --max-runs 10
 ```
 
 ## What `test` does
 
-1. **Build** - `cargo build --release -p <cargo_package>` (skip with `--build false`)
-2. **Deploy** - `rsync` to all VMs (skip with `--deploy false`)
-3. **Start Steam** - if `--network steam`, ensures Steam is running on all VMs
-4. **Run loop** - for each iteration:
+1. **Build** - `cargo build --release -p <cargo_package>` inside the deploy step (skip with `--no-build`, or skip both build and deploy with `--no-deploy`)
+2. **Deploy** - `rsync` to all VMs (skip with `--no-deploy`, which also skips the build step)
+3. **Start Steam** - with `--network steam`, ensure Steam runs on all VMs
+4. **Run loop** - each iteration:
    - Kill leftover game processes on VMs
    - Configure VM core dumps for the game child
-   - Launch game on each VM via SSH (detached, logging to `game.log`)
-   - Launch game locally (host player)
+   - Launch the game on each VM via SSH (detached, logging to `game.log`)
+   - Launch the host player's game locally
    - Monitor heartbeat files every 2s (local) and 10s (VMs)
    - Wait for local process exit or timeout
    - Classify result: PASS, FAIL, or TIMEOUT
-   - Collect VM logs, panic sidecars, core dumps, and optionally screenshots on failure
-5. **Report** - summary with pass/fail/timeout counts
-6. **Save** - results stored in test history
+   - On failure, collect VM logs, panic sidecars, core dumps, and optional screenshots
+5. **Report** - summarize pass/fail/timeout counts
+6. **Save** - store results in test history
 
 ## Failure artifacts
 
@@ -43,8 +46,8 @@ sets `kernel.core_pattern` to:
 /tmp/cluster-cores/<cluster>/<vm>/<run-id>/core.%e.%p
 ```
 
-Older per-VM core directories are pruned so only the newest three runs remain.
-On failure, panic sidecars and core files are copied back with a bounded timeout:
+The command keeps per-VM core directories for only the newest three runs.
+On failure, it copies back panic sidecars and core files with a bounded timeout:
 
 ```text
 target/cluster/<run-id>/
@@ -63,24 +66,34 @@ target/cluster/<run-id>/
 | `--vm-args` | - | Args for game on VMs |
 | `--host-args` | - | Args for local (host) game |
 | `--max-runs` | `1` | Number of test iterations |
-| `--timeout` | `300` | Per-run timeout in seconds |
+| `--timeout` | `300` | No-progress timeout per run in seconds |
+| `--hard-timeout` | `max(1800, 5 × timeout)` | Emergency wall-clock cap per run in seconds (starts when game-process monitoring begins) |
 | `--shutdown-timeout` | `5` | Grace period before SIGKILL |
-| `--stop-on-failure` | `true` | Stop after first failure |
-| `--deploy` | `true` | Deploy before testing |
-| `--build` | `true` | Build before deploying |
+| `--heartbeat-stall-secs` | `30` | Stall threshold in seconds for ongoing heartbeat monitoring |
+| `--no-stop-on-failure` | `false` | Continue remaining runs after a failure (stops on first failure by default) |
+| `--no-deploy` | `false` | Skip deploy (and the build inside deploy) before testing |
+| `--no-build` | `false` | Skip `cargo build` before deploying |
 | `--capture-on-failure` | `false` | Screenshot VMs on failure |
 
 ## Heartbeat protocol
 
-Your game should write periodic progress files to its working directory:
+Your game should write periodic `game_progress_*.json` files under
+`STEAMPIPE_HEARTBEAT_DIR`, copying `run_id` from `STEAMPIPE_RUN_ID` alongside
+`timestamp_ms` and advancing semantic progress (`progress_seq` or monitored
+phase/round/turn fields) as work progresses:
 
 ```json
-{ "timestamp_ms": 1710700000000 }
+{ "run_id": "<STEAMPIPE_RUN_ID>", "timestamp_ms": 1710700000000, "progress_seq": 1 }
 ```
 
-`cluster-ctl` watches these files on both the host and VMs. If the minimum
-timestamp across all players stops advancing for 30 seconds, the test is killed
-as stalled. This catches deadlocks and hangs that would not trigger a timeout.
+Each participating VM must write a current-run heartbeat (matching
+`STEAMPIPE_RUN_ID`) within 30 seconds of when monitoring begins to satisfy
+launch readiness; legacy timestamp-only files do not satisfy that check. During
+the run, `cluster-ctl` tracks host and VM heartbeats separately and kills a
+stalled test if either stops advancing for `--heartbeat-stall-secs` (default
+`30` seconds), or if semantic progress stays unchanged for `--timeout` even
+while timestamps keep advancing (up to the wall-clock cap set by
+`--hard-timeout`).
 
 ## Deploying
 
@@ -95,5 +108,5 @@ cluster-ctl --vm-count 7 deploy --no-build
 cluster-ctl --vm-count 7 deploy --verify
 ```
 
-Deployment syncs the game binary, Steam API library, `steam_appid.txt`, and
+Deployment copies the game binary, Steam API library, `steam_appid.txt`, and
 assets directory to each VM via `rsync`.

@@ -5,31 +5,37 @@ failures into the buckets the visual-testing plan addresses.
 
 ## Quick start
 
-The fixture shares `br-cluster` and the same `tap-vm-*` pool as the production
-regicide cluster (declared by `services.steampipe-cluster` on atlas).
-They cannot run simultaneously — bring regicide down first if active:
+On any host, the diagnostic requires an active `br-cluster` bridge and an
+available, non-conflicting VM slot in the `tap-vm-*` pool.
+
+When another cluster declared by `services.steampipe-cluster` shares
+`br-cluster` and the `tap-vm-*` pool on the same machine, stop that cluster
+first through its own teardown command before running the fixture diagnostic.
+
+If a module-managed `br-cluster` bridge is missing on a NixOS host, restore it
+through the host's configured NixOS deployment procedure. On hosts without the
+NixOS module, first set `tap_owner = "<your-user>"` under `[network]` in
+`tests/fixture/steampipe.toml` so the unprivileged VM can open the TAP device,
+then run `sudo nix run ./tests/fixture#cluster-fixture-net-up`.
+
+The diagnostic itself does not need `sudo` when `br-cluster` and an
+operator-accessible TAP device already exist. Network setup remains a host
+prerequisite; run the fixture `net-up` wrapper from an interactive sudo-capable
+shell only when the bridge is absent.
+
+Git tracks `tests/fixture/cluster_key` with mode `0644`, which OpenSSH rejects;
+tighten its permissions once in a fresh checkout before running from the
+steampipe repo root. Both the default QEMU run and `--flavor uifull` compare
+captures against the committed `uifull` golden; pass `--flavor uifull` to select
+the matching capture environment (a healthy default QEMU run can still fail
+golden comparison):
 
 ```bash
-nix run /data/nvme0/can/Projects/solo/game-dev/regicide#cluster-tournament-down
-```
-
-If `br-cluster` is missing, deploy canix host config:
-
-```bash
-cd /data/nvme0/can/Projects/canix && canix deploy switch atlas
-```
-
-The diagnostic itself does not need `sudo` when `br-cluster` already exists.
-Network setup remains a host prerequisite; run the fixture `net-up` wrapper
-from an interactive sudo-capable shell only when the bridge is absent.
-
-Then from the steampipe repo root:
-
-```bash
-just diag-fixture                       # foot-banner workload, teardown on exit
+chmod 600 tests/fixture/cluster_key
+just diag-fixture --flavor uifull       # matching uifull capture environment for the committed golden
+just diag-fixture                       # default QEMU flavor (still compares against the uifull golden)
 just diag-fixture-keep                  # same, but leave VM running
-just diag-fixture --workload vkcube-frozen
-just diag-fixture --no-vnc              # skip step 4 (when VNC is known broken)
+just diag-fixture --no-vnc              # skip step 4; GREEN here does not validate VNC
 ```
 
 Output lands in `tests/fixture/diagnose/_run-<UTC-timestamp>/` —
@@ -43,14 +49,14 @@ gitignored by default. The two files you care about:
 
 | Verdict | Exit | Meaning |
 |---|---|---|
-| `GREEN` | 0 | Everything works. |
+| `GREEN` | 0 | All enabled steps passed (VNC is not validated when `--no-vnc` is passed). |
 | `VNC_CLIENT_BUG` | 11 | grim matches golden, VNC does not; inspect the VNC capture path. |
 | `COMPOSITOR_NOT_READY` | 12 | Sway not painted or workload window absent. |
 | `GPU_BROKEN` | 13 | DRI / virtio_gpu / Vulkan / vkcube failed. |
 | `COMPOSITOR_REGRESSION` | 14 | Both captures diverge from golden — workload or compositor changed. |
 | `MIXED` | 15 | Multiple categories tripped; see step results. |
 | `WAYVNC_LOG_WARN` | 16 | Everything else OK, but wayvnc.log shows a known error signature. |
-| `NO_GOLDEN` | 17 | Captures succeeded, no golden to compare to (run `golden/regenerate.sh`). |
+| `NO_GOLDEN` | 17 | Captures succeeded, no golden to compare to (restore the committed PNG if missing, or see [../README.md#golden-images](../README.md#golden-images) for a deliberate same-flavor `uifull` refresh). |
 | `CLASSIFIER_BROKEN` | 99 | The classifier crashed; step results are usable raw. |
 
 ## Verdict sanity-check (reproduction recipes)
@@ -86,10 +92,9 @@ and `leased_vm.ip`, and `verdict.json` mirrors that metadata.
 Step 3 and 4 normalise PNG content via PIL (`Image.open(...).convert("RGBA").tobytes()`)
 and SHA-256 the raw bytes. This bypasses PNG metadata variance (creation
 timestamp, encoder version) but is *exact-pixel* equality, which is
-fragile across mesa version bumps. Until vnc-visual-testing Phase E
-lands its SSIM comparator, expect occasional `COMPOSITOR_REGRESSION`
-false positives — re-bless the golden if the diff is visually
-acceptable.
+fragile across Mesa version bumps. The check does not use SSIM, so expect
+occasional `COMPOSITOR_REGRESSION` false positives. Re-bless the golden
+only if the diff is visually acceptable.
 
 ## Example run
 
